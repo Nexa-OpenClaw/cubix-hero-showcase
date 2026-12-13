@@ -3,6 +3,8 @@ import os
 import sys
 import json
 import re
+import random
+import uuid
 from urllib.parse import urlparse
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
@@ -306,6 +308,19 @@ def print_upgrade_card(res: dict, total: int):
     print(f"{margin}{border_col}╚{'═' * (box_w - 2)}╝{RESET}\n")
 
 
+def _mup_post(session: requests.Session, path: str, payload: dict, headers: dict):
+    """Posts to Spotify MUP addresses API with automatic x-csrf-token rotation and 401 retry."""
+    url = f"https://www.spotify.com/api/mup/addresses/v1/{path.lstrip('/')}"
+    resp = session.post(url, json=payload, headers=headers, timeout=REQUEST_TIMEOUT)
+    if resp.headers.get("x-csrf-token"):
+        headers["x-csrf-token"] = resp.headers["x-csrf-token"]
+    if resp.status_code == 401 and headers.get("x-csrf-token"):
+        resp = session.post(url, json=payload, headers=headers, timeout=REQUEST_TIMEOUT)
+        if resp.headers.get("x-csrf-token"):
+            headers["x-csrf-token"] = resp.headers["x-csrf-token"]
+    return resp
+
+
 def ensure_family_address(
     session: requests.Session,
     locale_prefix: str = "",
@@ -313,6 +328,15 @@ def ensure_family_address(
     dry_run: bool = False,
 ) -> tuple[bool, str]:
     cc = (country_code or "").strip().upper()
+    if len(cc) != 2:
+        try:
+            r_prof = session.get("https://www.spotify.com/api/account-settings/v1/profile", timeout=8)
+            if r_prof.status_code == 200:
+                prof_cc = (r_prof.json().get("profile") or {}).get("country")
+                if prof_cc and len(str(prof_cc).strip()) == 2:
+                    cc = str(prof_cc).strip().upper()
+        except Exception:
+            pass
     if len(cc) != 2 and locale_prefix:
         slug = locale_prefix.strip("/").split("-")[0].upper()
         if len(slug) == 2:
@@ -325,10 +349,12 @@ def ensure_family_address(
         home_id = ""
         referer_url = f"https://www.spotify.com{locale_prefix}/family/home-hub/"
 
-        # 1. Check Family Home Hub first (authoritative saved address string + homeId)
+        # 1. Check Family Home Hub (and setup page if needed) for saved address, homeId & csrfToken
         for hub_url in (
             f"https://www.spotify.com{locale_prefix}/family/home-hub/",
             "https://www.spotify.com/family/home-hub/",
+            f"https://www.spotify.com{locale_prefix}/family/setup/",
+            "https://www.spotify.com/family/setup/",
         ):
             try:
                 r_hub = session.get(hub_url, allow_redirects=True, timeout=REQUEST_TIMEOUT)
@@ -348,47 +374,88 @@ def ensure_family_address(
                         if line1:
                             return True, f"Already set ({line1})"
                     home_id = hub_data.get("homeId") or home_id
-                    if hub_data:
+                    if home_id and csrf_token:
                         break
             except Exception:
                 continue
 
-        # 2. Check /account/family/ & JSON endpoints
-        family_url = f"https://www.spotify.com{locale_prefix}/account/family/"
-        resp = session.get(family_url, allow_redirects=True, timeout=REQUEST_TIMEOUT)
-        if "login" in resp.url:
-            return False, "Session expired during address check"
+        if dry_run:
+            return True, f"[DRY RUN] Would pick & save random address for {cc}"
 
-        next_data = extract_next_data_from_html(resp.text)
-        if next_data:
-            csrf_token = (next_data.get("props") or {}).get("csrfToken") or csrf_token
-            props = (next_data.get("props") or {}).get("pageProps") or {}
-            existing = _extract_saved_address(props)
-            if existing:
-                line1 = (
-                    existing.get("addressLine1")
-                    or existing.get("street")
-                    or existing.get("line1")
-                    or "saved address"
-                )
-                return True, f"Already set ({line1})"
+        last_err = "Not set"
+        session_token = str(uuid.uuid4())
+        post_headers = {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "Origin": "https://www.spotify.com",
+            "Referer": referer_url,
+        }
+        if csrf_token:
+            post_headers["x-csrf-token"] = csrf_token
 
-        for get_ep in (
-            f"https://www.spotify.com{locale_prefix}/api/family/v1/plan",
-            f"https://www.spotify.com{locale_prefix}/api/family/address",
-            "https://www.spotify.com/api/family/v1/plan",
-            "https://www.spotify.com/api/family/address",
-        ):
-            try:
-                r_get = session.get(get_ep, timeout=REQUEST_TIMEOUT)
-                if r_get.status_code == 200 and r_get.text.strip().startswith("{"):
-                    addr_obj = _extract_saved_address(r_get.json())
-                    if addr_obj:
-                        line1 = addr_obj.get("addressLine1") or addr_obj.get("street") or "saved address"
-                        return True, f"Already set ({line1})"
-            except Exception:
-                continue
+        # 2. Pick a random verified address in the account's country via MUP autocomplete -> confirm -> save
+        if home_id:
+            queries = ["10", "12", "25", "100", "Main", "Av", "Calle", "Rue"]
+            random.shuffle(queries)
+            candidates = []
+            for q in queries[:4]:
+                try:
+                    r_ac = _mup_post(
+                        session,
+                        "address/autocomplete/",
+                        {"text": q, "country": cc, "sessionToken": session_token, "isOwner": True},
+                        post_headers,
+                    )
+                    if r_ac.status_code == 200:
+                        items = (r_ac.json() or {}).get("addresses") or []
+                        valid = [
+                            it for it in items
+                            if isinstance(it.get("address"), dict) and it["address"].get("googlePlaceId")
+                        ]
+                        if valid:
+                            candidates = valid
+                            break
+                    else:
+                        last_err = f"Autocomplete HTTP {r_ac.status_code}"
+                except Exception as e:
+                    last_err = str(e)
 
+            random.shuffle(candidates)
+            for cand in candidates[:3]:
+                addr_obj = cand["address"]
+                place_id = addr_obj.get("googlePlaceId") or ""
+                addr_text = addr_obj.get("address") or ""
+                try:
+                    r_conf = _mup_post(
+                        session,
+                        "user/confirm-user-address/",
+                        {"address_google_place_id": place_id, "session_token": session_token, "is_owner": True},
+                        post_headers,
+                    )
+                    if r_conf.status_code != 200:
+                        last_err = f"Confirm HTTP {r_conf.status_code}"
+                        continue
+                    d_conf = r_conf.json() or {}
+                    final_text = d_conf.get("addressText") or addr_text
+                    final_place_id = d_conf.get("addressGooglePlaceId") or place_id
+                    r_save = _mup_post(
+                        session,
+                        "user/address",
+                        {
+                            "plan_id": home_id,
+                            "address": final_text,
+                            "address_google_place_id": final_place_id,
+                            "session_token": session_token,
+                        },
+                        post_headers,
+                    )
+                    if r_save.status_code in (200, 201, 204):
+                        return True, f"Set random ({final_text})"
+                    last_err = f"Save HTTP {r_save.status_code}"
+                except Exception as e:
+                    last_err = str(e)
+
+        # 3. Fallback: confirm default country address without place_id -> save
         default_addr = DEFAULT_ADDRESS_BY_COUNTRY.get(
             cc,
             {
@@ -401,19 +468,6 @@ def ensure_family_address(
                 "country": cc,
             },
         )
-        if dry_run:
-            return True, f"[DRY RUN] Would set ({default_addr['addressLine1']}, {default_addr['city']} {cc})"
-
-        last_err = "Not set"
-        post_headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "Origin": "https://www.spotify.com",
-            "Referer": referer_url,
-        }
-        if csrf_token:
-            post_headers["x-csrf-token"] = csrf_token
-
         full_addr_str = ", ".join(
             p for p in (
                 default_addr.get("addressLine1"),
@@ -422,33 +476,30 @@ def ensure_family_address(
                 cc,
             ) if p
         )
-        payloads_and_eps = [
-            (f"https://www.spotify.com{locale_prefix}/api/family/address", default_addr),
-            (f"https://www.spotify.com{locale_prefix}/api/family/v1/address", default_addr),
-            ("https://www.spotify.com/api/family/address", default_addr),
-            ("https://www.spotify.com/api/family/v1/address", default_addr),
-            ("https://www.spotify.com/api/family/user/address", {"plan_id": home_id, "address": full_addr_str}),
-        ]
-
-        for post_ep, payload in payloads_and_eps:
+        if home_id:
             try:
-                r_post = session.post(
-                    post_ep,
-                    json=payload,
-                    headers=post_headers,
-                    timeout=REQUEST_TIMEOUT,
+                r_conf_fb = _mup_post(
+                    session,
+                    "user/confirm-user-address-without-place-id/",
+                    {"address": full_addr_str, "is_owner": True},
+                    post_headers,
                 )
-                if r_post.status_code == 401 and r_post.headers.get("x-csrf-token"):
-                    post_headers["x-csrf-token"] = r_post.headers.get("x-csrf-token")
-                    r_post = session.post(
-                        post_ep,
-                        json=payload,
-                        headers=post_headers,
-                        timeout=REQUEST_TIMEOUT,
+                if r_conf_fb.status_code == 200:
+                    d_fb = r_conf_fb.json() or {}
+                    r_save_fb = _mup_post(
+                        session,
+                        "user/address",
+                        {
+                            "plan_id": home_id,
+                            "address": d_fb.get("addressText") or full_addr_str,
+                            "address_google_place_id": d_fb.get("addressGooglePlaceId") or "",
+                            "session_token": session_token,
+                        },
+                        post_headers,
                     )
-                if r_post.status_code in (200, 201, 204):
-                    return True, f"Set default ({default_addr['addressLine1']}, {default_addr['city']} {cc})"
-                last_err = f"HTTP {r_post.status_code}"
+                    if r_save_fb.status_code in (200, 201, 204):
+                        return True, f"Set default ({d_fb.get('addressText') or full_addr_str})"
+                    last_err = f"Save HTTP {r_save_fb.status_code}"
             except Exception as e:
                 last_err = str(e)
 
