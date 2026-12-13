@@ -118,6 +118,7 @@ INVITED_FILE = os.path.join(RESULTS_DIR, "invited.txt")
 EXPIRED_FILE = os.path.join(RESULTS_DIR, "expired.txt")
 INDIVIDUAL_FILE = os.path.join(RESULTS_DIR, "individual.txt")
 STUDENT_FILE = os.path.join(RESULTS_DIR, "student.txt")
+FREE_FILE = os.path.join(RESULTS_DIR, "free.txt")
 LINKS_TXT_FILE = os.path.join(RESULTS_DIR, "links.txt")
 LINKS_JSON_FILE = os.path.join(RESULTS_DIR, "links.json")
 
@@ -196,7 +197,11 @@ def render_banner():
 # ---------------------------------------------------------------------------
 def read_nav_key():
     """Reads arrow keys, Enter, or digits across Windows and Linux."""
-    valid_chars = ("1", "2", "3", "4", "5", "6", "q", "Q", "c", "C", "l", "L", "r", "R", "p", "P", "d", "D", "k", "K")
+    valid_chars = (
+        "1", "2", "3", "4", "5", "6", "7",
+        "q", "Q", "c", "C", "l", "L", "r", "R",
+        "p", "P", "u", "U", "d", "D", "k", "K",
+    )
     if os.name == "nt":
         import msvcrt
         ch = msvcrt.getch()
@@ -385,6 +390,20 @@ def parse_accounts_from_file(file_path: str) -> list[dict]:
         accounts.append({"cookies": single, "raw": content})
 
     return accounts
+
+
+def dedupe_accounts_by_sp_dc(accounts: list[dict]) -> list[dict]:
+    """Deduplicates parsed account dicts by their sp_dc cookie while preserving order."""
+    seen_sp_dc = set()
+    unique = []
+    for acc in accounts:
+        sp_dc = (acc.get("cookies") or {}).get("sp_dc", "")
+        if sp_dc:
+            if sp_dc in seen_sp_dc:
+                continue
+            seen_sp_dc.add(sp_dc)
+        unique.append(acc)
+    return unique
 
 
 def create_spotify_session(cookies: dict) -> requests.Session:
@@ -720,7 +739,7 @@ def find_results_cookie_files(results_dir: str = RESULTS_DIR) -> list:
     skip_files = {"expired.txt", "links.txt", "links.json"}
     files = []
     for dirpath, dirnames, filenames in os.walk(abs_results):
-        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d.lower() != "dead"]
+        dirnames[:] = [d for d in dirnames if not d.startswith(".") and d.lower() not in ("dead", "active")]
         for f in sorted(filenames):
             if not f.lower().endswith(".txt") or f.lower() in skip_files:
                 continue

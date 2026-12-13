@@ -82,7 +82,11 @@ def run_clean_family():
         wait_for_enter()
         return
 
-    accounts = parse_accounts_from_file(input_file)
+    accounts = dedupe_accounts_by_sp_dc(parse_accounts_from_file(input_file))
+    if not accounts:
+        print(center_line(f"{YELLOW_BR}[!] No manager accounts found in {os.path.basename(input_file)}.{RESET}"))
+        wait_for_enter()
+        return
     print(center_line(f"{GREEN_BRIGHT}[*] Found {len(accounts)} manager account(s). Inspecting plans...{RESET}") + "\n")
 
     plan_data = []

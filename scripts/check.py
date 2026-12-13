@@ -28,13 +28,13 @@ def check_single_account(account_idx: int, total_accounts: int, account_data: di
         "members_count": 0,
         "capacity": 6,
         "available_slots": 0,
-        "raw": raw_text
+        "raw": raw_text,
     }
 
-    em = re.search(r"Email:\s*([^\r\n]+)", raw_text)
+    em = re.search(r"^(?:#\s*)?Email\s*:\s*([^\r\n]+)", raw_text, re.IGNORECASE | re.MULTILINE)
     if em:
         result["email"] = em.group(1).strip()
-    cm = re.search(r"Country:\s*([^\r\n]+)", raw_text)
+    cm = re.search(r"^Country\s*:\s*([^\r\n]+)", raw_text, re.MULTILINE)
     if cm:
         result["country"] = cm.group(1).strip()
 
@@ -81,12 +81,12 @@ def check_single_account(account_idx: int, total_accounts: int, account_data: di
         result["role"] = "No subscription card found"
         return result
 
-    result["plan_name"] = plan_card.get("planName", "Premium")
-    desc = plan_card.get("description", "")
-    sub_desc = plan_card.get("subDescription", "")
-    facepile = plan_card.get("facePile", {})
-    members = facepile.get("members", [])
-    cap = facepile.get("maxCapacity", 6)
+    result["plan_name"] = plan_card.get("planName") or "Premium"
+    desc = plan_card.get("description") or ""
+    sub_desc = plan_card.get("subDescription") or ""
+    facepile = plan_card.get("facePile") or {}
+    members = facepile.get("members") or []
+    cap = int(facepile.get("maxCapacity", 6) or 6)
 
     result["members_count"] = len(members)
     result["capacity"] = cap
@@ -94,31 +94,40 @@ def check_single_account(account_idx: int, total_accounts: int, account_data: di
 
     plan_lower = result["plan_name"].lower()
 
-    is_student    = any(k in plan_lower for k in STUDENT_KEYWORDS)
-    is_family     = any(k in plan_lower for k in FAMILY_KEYWORDS)
-    is_individual = any(k in plan_lower for k in INDIVIDUAL_KEYWORDS)
+    if "free" in plan_lower:
+        result["status"] = "FREE"
+        result["role"] = "Spotify Free"
+        return result
+
+    is_student = any(k in plan_lower for k in STUDENT_KEYWORDS)
+    is_family = any(k in plan_lower for k in FAMILY_KEYWORDS)
 
     if is_student:
         result["status"] = "STUDENT"
-        result["role"]   = "Premium Student"
+        result["role"] = "Premium Student"
         return result
 
     if is_family:
-        desc_lower    = desc.lower()
-        has_member_kw = any(k in desc_lower for k in
-                            ["member", "üye", "miembro", "membre", "mitglied"])
+        desc_lower = desc.lower()
+        has_member_kw = any(
+            k in desc_lower for k in ["member", "üye", "miembro", "membre", "mitglied"]
+        )
 
         if has_member_kw:
             is_mgr = False
         elif (
-            "manager"          in desc_lower
+            "manager" in desc_lower
             or "yöneticisisin" in desc_lower
-            or "gestor"        in desc_lower
+            or "gestor" in desc_lower
             or bool(sub_desc)
-            or any("card"    in s.get("id", "").lower() or
-                   "payment" in s.get("id", "").lower() for s in shortcuts)
-            or any(k in desc_lower for k in
-                   ["next bill", "bill is", "rechnung", "fatura", "cobro", "prochain"])
+            or any(
+                "card" in s.get("id", "").lower() or "payment" in s.get("id", "").lower()
+                for s in shortcuts
+            )
+            or any(
+                k in desc_lower
+                for k in ["next bill", "bill is", "rechnung", "fatura", "cobro", "prochain"]
+            )
         ):
             is_mgr = True
         else:
@@ -126,20 +135,14 @@ def check_single_account(account_idx: int, total_accounts: int, account_data: di
 
         if is_mgr:
             result["status"] = "MANAGER"
-            result["role"]   = "Family Plan Manager (Admin)"
+            result["role"] = "Family Plan Manager (Admin)"
         else:
             result["status"] = "INVITED"
-            result["role"]   = "Invited Family Member"
-
-        return result
-
-    if is_individual:
-        result["status"] = "INDIVIDUAL"
-        result["role"]   = result["plan_name"]
+            result["role"] = "Invited Family Member"
         return result
 
     result["status"] = "INDIVIDUAL"
-    result["role"]   = result["plan_name"]
+    result["role"] = result["plan_name"]
     return result
 
 
@@ -156,21 +159,19 @@ def save_account_check(res: dict):
     )
     with file_lock:
         if res["status"] == "MANAGER":
-            with open(MANAGER_FILE, "a", encoding="utf-8") as f:
-                f.write(entry)
+            target = MANAGER_FILE
         elif res["status"] == "INVITED":
-            with open(INVITED_FILE, "a", encoding="utf-8") as f:
-                f.write(entry)
+            target = INVITED_FILE
         elif res["status"] == "INDIVIDUAL":
-            with open(INDIVIDUAL_FILE, "a", encoding="utf-8") as f:
-                f.write(entry)
+            target = INDIVIDUAL_FILE
         elif res["status"] == "STUDENT":
-            with open(STUDENT_FILE, "a", encoding="utf-8") as f:
-                f.write(entry)
+            target = STUDENT_FILE
+        elif res["status"] == "FREE":
+            target = FREE_FILE
         else:
-            with open(EXPIRED_FILE, "a", encoding="utf-8") as f:
-                f.write(entry)
-
+            target = EXPIRED_FILE
+        with open(target, "a", encoding="utf-8") as f:
+            f.write(entry)
 
 
 def run_check_cookies():
@@ -191,7 +192,7 @@ def run_check_cookies():
         try:
             file_accounts = parse_accounts_from_file(fpath)
             if file_accounts:
-                rel_name = os.path.relpath(fpath, os.getcwd())
+                rel_name = os.path.relpath(fpath, SCRIPT_DIR)
                 for acc in file_accounts:
                     acc["source_file"] = rel_name
                 accounts.extend(file_accounts)
@@ -204,10 +205,15 @@ def run_check_cookies():
         wait_for_enter()
         return
 
+    with file_lock:
+        for out_path in (MANAGER_FILE, INVITED_FILE, INDIVIDUAL_FILE, STUDENT_FILE, FREE_FILE, EXPIRED_FILE):
+            with open(out_path, "w", encoding="utf-8"):
+                pass
+
     print(center_line(f"{GREEN_BRIGHT}[*] Loaded {total} total account(s) across {len(cookie_files)} file(s).{RESET}"))
     print(center_line(f"{GRAY}[*] Checking with {NUM_THREADS} threads...{RESET}") + "\n")
 
-    counts = {"MANAGER": 0, "INVITED": 0, "INDIVIDUAL": 0, "STUDENT": 0, "EXPIRED": 0}
+    counts = {"MANAGER": 0, "INVITED": 0, "INDIVIDUAL": 0, "STUDENT": 0, "FREE": 0, "EXPIRED": 0}
 
     with ThreadPoolExecutor(max_workers=NUM_THREADS) as executor:
         futures = [executor.submit(check_single_account, i, total, acc) for i, acc in enumerate(accounts, 1)]
@@ -215,7 +221,10 @@ def run_check_cookies():
             res = fut.result()
             save_account_check(res)
             st = res["status"]
-            counts[st] = counts.get(st, 0) + 1
+            if st == "ERROR":
+                counts["EXPIRED"] = counts.get("EXPIRED", 0) + 1
+            else:
+                counts[st] = counts.get(st, 0) + 1
 
             with print_lock:
                 print_card_box(
@@ -227,7 +236,7 @@ def run_check_cookies():
                         ("Members", f"{res['members_count']} / {res['capacity']}"),
                         ("Free Slots", res["available_slots"]),
                     ],
-                    status=st
+                    status=st,
                 )
 
     print_summary_box(
@@ -238,12 +247,12 @@ def run_check_cookies():
             f"  Invited       : {CYAN_BRIGHT}{counts.get('INVITED', 0):<12}{RESET} (saved to results/invited.txt)",
             f"  Individual    : \033[38;2;147;112;219m{counts.get('INDIVIDUAL', 0):<12}{RESET} (saved to results/individual.txt)",
             f"  Student       : \033[38;2;255;140;0m{counts.get('STUDENT', 0):<12}{RESET} (saved to results/student.txt)",
+            f"  Free          : {GRAY}{counts.get('FREE', 0):<12}{RESET} (saved to results/free.txt)",
             f"  Expired       : {RED_BRIGHT}{counts.get('EXPIRED', 0):<12}{RESET} (saved to results/expired.txt)",
         ],
         border_color=GREEN_BRIGHT,
     )
     wait_for_enter()
-
 
 
 if __name__ == "__main__":

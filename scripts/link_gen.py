@@ -7,6 +7,35 @@ if _HERE not in sys.path:
     sys.path.insert(0, _HERE)
 
 from core import *  # noqa: F401,F403
+from upgrade import ensure_family_address, _locale_prefix_from_url
+
+
+def _parse_home_hub(resp_text: str, result: dict) -> bool:
+    """Populates invite_link, address, capacity, members_count, available_slots from homeHubData."""
+    next_data = extract_next_data_from_html(resp_text)
+    if not next_data:
+        return False
+    pdata = (next_data.get("props") or {}).get("pageProps") or {}
+    hub = pdata.get("homeHubData") or {}
+    if not hub:
+        return False
+    token = hub.get("inviteToken")
+    if token:
+        result["invite_link"] = f"https://www.spotify.com/family/join/invite/{token}/"
+    addr = hub.get("address")
+    if isinstance(addr, str) and addr.strip():
+        result["address"] = addr.strip()
+    elif isinstance(addr, dict):
+        line1 = addr.get("addressLine1") or addr.get("street") or addr.get("line1")
+        if line1:
+            result["address"] = str(line1).strip()
+    cap = int(hub.get("maxCapacity", 6) or 6)
+    result["capacity"] = cap
+    members = hub.get("members") or []
+    result["members_count"] = len(members)
+    result["available_slots"] = max(0, cap - len(members))
+    result["status"] = "SUCCESS"
+    return True
 
 # ---------------------------------------------------------------------------
 # OPTION 2: LINK GENERATOR (link.py)
@@ -44,23 +73,34 @@ def generate_link_for_manager(account_idx: int, total_accounts: int, account_dat
             result["status"] = "EXPIRED"
             return result
 
-        next_data = extract_next_data_from_html(resp.text)
-        if next_data:
-            pdata = next_data.get("props", {}).get("pageProps", {})
-            hub = pdata.get("homeHubData", {})
-            if hub:
-                token = hub.get("inviteToken")
-                if token:
-                    result["invite_link"] = f"https://www.spotify.com/family/join/invite/{token}/"
-                addr = hub.get("address")
-                if addr:
-                    result["address"] = str(addr).strip()
-                cap = int(hub.get("maxCapacity", 6))
-                result["capacity"] = cap
-                members = hub.get("members", [])
-                result["members_count"] = len(members)
-                result["available_slots"] = max(0, cap - len(members))
-                result["status"] = "SUCCESS"
+        locale_prefix = _locale_prefix_from_url(resp.url)
+        _parse_home_hub(resp.text, result)
+
+        # If address or invite link is missing, set a default address automatically and re-fetch
+        if result["address"] == "Not found" or not result["invite_link"]:
+            country = result["country"]
+            if country == "Unknown" or len(country) != 2:
+                try:
+                    r_prof = session.get("https://www.spotify.com/api/account-settings/v1/profile", timeout=8)
+                    if r_prof.status_code == 200:
+                        pdata = r_prof.json().get("profile") or {}
+                        if pdata.get("email"):
+                            result["email"] = pdata["email"]
+                        if pdata.get("country"):
+                            country = str(pdata["country"]).upper()
+                            result["country"] = country
+                except Exception:
+                    pass
+
+            addr_ok, _ = ensure_family_address(session, locale_prefix=locale_prefix, country_code=country)
+            if addr_ok:
+                resp2 = session.get(
+                    f"https://www.spotify.com{locale_prefix}/family/home-hub/",
+                    allow_redirects=True,
+                    timeout=12,
+                )
+                if "login" not in resp2.url and resp2.status_code == 200:
+                    _parse_home_hub(resp2.text, result)
     except Exception:
         pass
 
@@ -156,8 +196,12 @@ def run_link_generator():
         wait_for_enter()
         return
 
-    accounts = parse_accounts_from_file(input_file)
+    accounts = dedupe_accounts_by_sp_dc(parse_accounts_from_file(input_file))
     total = len(accounts)
+    if total == 0:
+        print(center_line(f"{YELLOW_BR}[!] No manager accounts found in {os.path.basename(input_file)}.{RESET}"))
+        wait_for_enter()
+        return
     print(center_line(f"{GREEN_BRIGHT}[*] Loaded {total} manager accounts from {os.path.basename(input_file)}.{RESET}") + "\n")
 
     links_results = []

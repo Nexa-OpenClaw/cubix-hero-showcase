@@ -13,6 +13,7 @@ from link_gen import run_link_generator
 from remove import run_clean_family
 from clean import run_clean_profile
 from dead import run_cookie_killer
+from upgrade import run_upgrade_accounts
 
 
 # ---------------------------------------------------------------------------
@@ -23,7 +24,8 @@ def main():
         parser = argparse.ArgumentParser(description="Spotify Multi-Tool Suite")
         parser.add_argument("--clean", action="store_true", help="Run /clean (update display name & profile picture from results/)")
         parser.add_argument("--dead", "--kill", action="store_true", help="Run /dead (kill & revoke cookie sessions outside results/)")
-        parser.add_argument("--path", "-p", default=None, help="Cookie file or folder path for --clean or --dead")
+        parser.add_argument("--upgrade", action="store_true", help="Run /upgrade (check & upgrade accounts from results/individual.txt)")
+        parser.add_argument("--path", "-p", default=None, help="Cookie file or folder path for --clean, --dead, or --upgrade")
         parser.add_argument("--name", default=DEFAULT_DISPLAY_NAME, help=f"Display name (default: '{DEFAULT_DISPLAY_NAME}')")
         parser.add_argument("--avatar", default=DEFAULT_AVATAR, help=f"Avatar image path (default: '{DEFAULT_AVATAR}')")
         parser.add_argument("--dry-run", action="store_true", help="Test without modifying accounts")
@@ -48,6 +50,15 @@ def main():
                 auto_confirm=args.yes,
             )
             return
+        if args.upgrade:
+            run_upgrade_accounts(
+                target_path=args.path,
+                dry_run=args.dry_run,
+                auto_confirm=True,
+                interactive=False,
+                results_dir=args.results_dir,
+            )
+            return
         parser.print_help()
         return
 
@@ -57,6 +68,7 @@ def main():
         ("link-gen", "/link-gen - Generate family invite links"),
         ("remove", "/remove   - Clean inactive family members"),
         ("clean", "/clean    - Update profile name & picture"),
+        ("upgrade", "/upgrade  - Upgrade accounts to Premium Family"),
         ("dead", "/dead     - Kill & revoke cookie sessions"),
         ("exit", "/exit     - Exit program"),
     ]
@@ -87,7 +99,7 @@ def main():
             selected_index = (selected_index - 1) % len(options)
         elif key == "DOWN":
             selected_index = (selected_index + 1) % len(options)
-        elif key in ("ENTER", "1", "2", "3", "4", "5", "6", "c", "l", "r", "p", "d", "k", "q"):
+        elif key in ("ENTER", "1", "2", "3", "4", "5", "6", "7", "c", "l", "r", "p", "u", "d", "k", "q"):
             if key == "ENTER":
                 cmd = options[selected_index][0]
             elif key in ("1", "c"):
@@ -98,9 +110,11 @@ def main():
                 cmd = "remove"
             elif key in ("4", "p"):
                 cmd = "clean"
-            elif key in ("5", "d", "k"):
+            elif key in ("5", "u"):
+                cmd = "upgrade"
+            elif key in ("6", "d", "k"):
                 cmd = "dead"
-            elif key in ("6", "q"):
+            elif key in ("7", "q"):
                 cmd = "exit"
             else:
                 cmd = "exit"
@@ -113,6 +127,8 @@ def main():
                 run_clean_family()
             elif cmd == "clean":
                 run_clean_profile()
+            elif cmd == "upgrade":
+                run_upgrade_accounts()
             elif cmd == "dead":
                 run_cookie_killer()
             elif cmd == "exit":

@@ -45,7 +45,7 @@ print_banner() {
     printf "  ${GREEN}${BOLD}███████║██║     ╚██████╔╝   ██║   ██║██║        ██║   ${RESET}\n"
     printf "  ${GREEN}${BOLD}╚══════╝╚═╝      ╚═════╝    ╚═╝   ╚═╝╚═╝        ╚═╝   ${RESET}\n"
     printf "\n"
-    printf "  ${WHITE}Spotify Multi-Tool Installer${RESET} ${GRAY}(/check, /link-gen, /remove, /clean, /dead)${RESET}\n\n"
+    printf "  ${WHITE}Spotify Multi-Tool Installer${RESET} ${GRAY}(/check, /link-gen, /remove, /clean, /upgrade, /dead)${RESET}\n\n"
 }
 
 run_step() {
@@ -96,7 +96,7 @@ run_step() {
 
 step_fetch_files() {
     mkdir -p "$INSTALL_DIR/scripts"
-    scripts_list="core.py check.py link_gen.py remove.py clean.py dead.py spotify.py"
+    scripts_list="core.py check.py link_gen.py remove.py clean.py dead.py upgrade.py spotify.py"
     if [ -n "$LOCAL_DIR" ]; then
         if [ "$LOCAL_DIR" != "$INSTALL_DIR" ]; then
             for f in $scripts_list; do
