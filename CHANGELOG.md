@@ -1,3 +1,10 @@
+## 1.0.0 (2026-12-16)
+
+### ✨ New Features
+
+* build instants mod mpp ([9c10254](https://github.com/Nexa-OpenClaw/cubix-hero-showcase/commit/9c10254104cc70d4ef6429fc3f57b9cddef48f6b))
+* Instants Mod without branding, icon, or wordmark ([4347e5a](https://github.com/Nexa-OpenClaw/cubix-hero-showcase/commit/4347e5a5c8b38a62f763389a76fe40bc7d126648))
+
 ## [1.1.0](https://github.com/WaggBR/Wagg13Patch_Morphe/compare/v1.0.1...v1.1.0) (2026-12-10)
 
 ### 🐛 Bug Fixes
