@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-BASE_URL="${NF_INSTALL_BASE_URL:-https://sumitvoid.github.io/netflix-tools}"
+BASE_URL="${NF_INSTALL_BASE_URL:-https://raw.githubusercontent.com/sumitvoid/netflix-tools/main}"
 if [ -n "${NF_INSTALL_DIR:-}" ]; then
     INSTALL_DIR="$NF_INSTALL_DIR"
 elif [ "$(basename "$(pwd)")" = "netflix-tools" ]; then
