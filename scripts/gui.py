@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Modern Edge WebView2 desktop GUI (pywebview) for Spotify-Tools."""
 
+import io
 import json
 import os
 import subprocess
@@ -83,7 +84,8 @@ class SpotifyWebAPI:
     def select_input_folder(self):
         if self.is_running or not self.window:
             return {"path": ""}
-        res = self.window.create_file_dialog(webview.FOLDER_DIALOG)
+        dlg = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
+        res = self.window.create_file_dialog(dlg)
         if not res:
             return {"path": ""}
         folder = res[0]
@@ -95,8 +97,9 @@ class SpotifyWebAPI:
     def select_input_file(self):
         if self.is_running or not self.window:
             return {"path": ""}
+        dlg = webview.FileDialog.OPEN if hasattr(webview, "FileDialog") else webview.OPEN_DIALOG
         res = self.window.create_file_dialog(
-            webview.OPEN_DIALOG,
+            dlg,
             allow_multiple=False,
             file_types=("Text files (*.txt)", "All files (*.*)"),
         )
@@ -111,7 +114,8 @@ class SpotifyWebAPI:
     def select_output_folder(self):
         if self.is_running or not self.window:
             return {"path": ""}
-        res = self.window.create_file_dialog(webview.FOLDER_DIALOG)
+        dlg = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
+        res = self.window.create_file_dialog(dlg)
         if not res:
             return {"path": ""}
         folder = res[0]
@@ -401,15 +405,23 @@ class SpotifyWebAPI:
 
 
 def launch_gui():
+    if sys.stdout is None:
+        sys.stdout = io.StringIO()
+    if sys.stderr is None:
+        sys.stderr = io.StringIO()
+
     api = SpotifyWebAPI()
     ui_path = _resolve_ui_html()
+    with open(ui_path, "r", encoding="utf-8") as f:
+        ui_html = f.read()
+
     window = webview.create_window(
         "Spotify Upgrader",
-        url=ui_path,
+        html=ui_html,
         js_api=api,
-        width=1200,
-        height=780,
-        min_size=(820, 620),
+        width=1140,
+        height=680,
+        min_size=(860, 580),
         background_color="#080809",
     )
     api.window = window
