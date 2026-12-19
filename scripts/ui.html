@@ -136,6 +136,7 @@ strong{font-size:44px;letter-spacing:-2px}
 <script>
   let activeTab = "upgrade";
   let isRunning = false;
+  let lastEventId = 0;
 
   function nowTime() {
     return "[" + new Date().toTimeString().slice(0, 8) + "]";
@@ -165,11 +166,20 @@ strong{font-size:44px;letter-spacing:-2px}
     const t = document.getElementById("toast");
     t.textContent = msg;
     t.classList.add("show");
-    setTimeout(() => t.classList.remove("show"), 2200);
+    setTimeout(() => t.classList.remove("show"), 2400);
+  }
+
+  async function postJson(url, body = {}) {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return res.json();
   }
 
   async function selectInputFolder() {
-    const res = await window.pywebview.api.select_input_folder();
+    const res = await postJson("/api/select-input-folder");
     if (res && res.path) {
       const p = document.getElementById("inputPath");
       p.textContent = res.path;
@@ -179,7 +189,7 @@ strong{font-size:44px;letter-spacing:-2px}
   }
 
   async function selectInputFile() {
-    const res = await window.pywebview.api.select_input_file();
+    const res = await postJson("/api/select-input-file");
     if (res && res.path) {
       const p = document.getElementById("inputPath");
       p.textContent = res.path;
@@ -189,7 +199,7 @@ strong{font-size:44px;letter-spacing:-2px}
   }
 
   async function selectOutputFolder() {
-    const res = await window.pywebview.api.select_output_folder();
+    const res = await postJson("/api/select-output-folder");
     if (res && res.path) {
       const p = document.getElementById("outputPath");
       p.textContent = res.path;
@@ -201,20 +211,23 @@ strong{font-size:44px;letter-spacing:-2px}
   async function runActiveTab() {
     if (isRunning) return;
     if (activeTab === "check") {
-      await window.pywebview.api.start_check();
+      await postJson("/api/start-check");
     } else if (activeTab === "upgrade") {
-      await window.pywebview.api.start_upgrade(document.getElementById("dryRunChk").checked);
+      await postJson("/api/start-upgrade", { dry_run: document.getElementById("dryRunChk").checked });
     } else {
-      await window.pywebview.api.start_link_gen();
+      await postJson("/api/start-link-gen");
     }
   }
 
-  async function stopRun() { await window.pywebview.api.stop_current(); }
-  async function openResults() { await window.pywebview.api.open_results_dir(); }
-  async function exitApp() { await window.pywebview.api.exit_app(); }
+  async function stopRun() { await postJson("/api/stop"); }
+  async function openResults() { await postJson("/api/open-results"); }
+  async function exitApp() {
+    await postJson("/api/exit");
+    window.close();
+  }
   function clearLog() { document.getElementById("logBox").innerHTML = ""; }
 
-  window.uiAppendLog = function(msg, tone) {
+  function appendLog(msg, tone) {
     const box = document.getElementById("logBox");
     const div = document.createElement("div");
     div.className = "line " + (tone || "");
@@ -224,33 +237,30 @@ strong{font-size:44px;letter-spacing:-2px}
     div.appendChild(document.createTextNode(msg));
     box.appendChild(div);
     box.scrollTop = box.scrollHeight;
-  };
+  }
 
-  window.uiSetStat = function() {};
-  window.uiResetStats = function() { window.uiSetProgress(0, 100, "Starting..."); };
-
-  window.uiSetProgress = function(done, total, status) {
+  function setProgress(done, total, status) {
     const pct = total ? Math.round((done / total) * 100) : 0;
     const deg = Math.max(2, Math.round((pct / 100) * 360));
     document.getElementById("dial").style.setProperty("--deg", deg + "deg");
     document.getElementById("dialPct").textContent = pct + "%";
     if (status) document.getElementById("dialStatus").textContent = status;
-  };
+  }
 
-  window.uiSetRunning = function(running, status) {
+  function setRunning(running, status) {
     isRunning = running;
     document.getElementById("btnRun").disabled = running;
     document.getElementById("btnStop").classList.toggle("visible", running);
     if (status) document.getElementById("dialStatus").textContent = status;
-  };
+  }
 
-  window.uiClearLinks = function() {
+  function clearLinks() {
     const w = document.getElementById("linksWrap");
     w.innerHTML = "";
     w.classList.remove("visible");
-  };
+  }
 
-  window.uiAddLinkCard = function(email, slotsText, link) {
+  function addLinkCard(email, slotsText, link) {
     const w = document.getElementById("linksWrap");
     w.classList.add("visible");
     const row = document.createElement("div");
@@ -273,9 +283,33 @@ strong{font-size:44px;letter-spacing:-2px}
     row.appendChild(left);
     row.appendChild(btn);
     w.appendChild(row);
-  };
+  }
 
-  window.uiAlert = function(msg) { showToast(msg); };
+  async function pollEvents() {
+    try {
+      const res = await fetch("/api/events?since=" + lastEventId);
+      if (res.ok) {
+        const data = await res.json();
+        for (const ev of (data.events || [])) {
+          lastEventId = ev.id;
+          if (ev.kind === "log") appendLog(ev.msg, ev.tone);
+          else if (ev.kind === "progress") setProgress(ev.done, ev.total, ev.status);
+          else if (ev.kind === "running") setRunning(ev.running, ev.status);
+          else if (ev.kind === "reset") setProgress(0, 100, "Starting...");
+          else if (ev.kind === "clear_links") clearLinks();
+          else if (ev.kind === "link") addLinkCard(ev.email, ev.slots, ev.link);
+          else if (ev.kind === "alert") showToast(ev.msg);
+        }
+      }
+    } catch (_) {}
+    setTimeout(pollEvents, 150);
+  }
+
+  window.addEventListener("beforeunload", () => {
+    navigator.sendBeacon("/api/exit", "{}");
+  });
+
+  pollEvents();
 </script>
 </body>
 </html>

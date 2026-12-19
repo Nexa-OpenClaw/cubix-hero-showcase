@@ -42,15 +42,13 @@ jobs:
             --onefile `
             --windows-console-mode=disable `
             --windows-icon-from-ico=assets/icon.ico `
+            --enable-plugin=tk-inter `
             --assume-yes-for-downloads `
             --include-module=core `
             --include-module=check `
             --include-module=upgrade `
             --include-module=link_gen `
             --include-module=gui `
-            --include-package-data=webview `
-            --include-package-data=clr_loader `
-            --include-package-data=pythonnet `
             --include-data-files=scripts/ui.html=scripts/ui.html `
             --output-dir=dist `
             --output-filename=Spotify-Upgrader.exe `

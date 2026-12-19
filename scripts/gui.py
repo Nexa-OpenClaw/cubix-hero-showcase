@@ -1,15 +1,21 @@
 #!/usr/bin/env python3
-"""Modern Edge WebView2 desktop GUI (pywebview) for Spotify-Tools."""
+"""Local HTTP + Microsoft Edge (--app) desktop GUI for Spotify Upgrader."""
 
 import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 import threading
+import webbrowser
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import webview
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+import tkinter as tk
+from tkinter import filedialog
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
@@ -46,78 +52,118 @@ def _resolve_ui_html() -> str:
     raise FileNotFoundError(f"Could not locate ui.html (checked: {candidates})")
 
 
-class SpotifyWebAPI:
-    """Python backend exposed to the WebView2 UI via window.pywebview.api."""
+def _pick_folder(title: str) -> str:
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    try:
+        folder = filedialog.askdirectory(title=title, parent=root)
+        return folder or ""
+    finally:
+        root.destroy()
+
+
+def _pick_file(title: str) -> str:
+    root = tk.Tk()
+    root.withdraw()
+    root.attributes("-topmost", True)
+    try:
+        fpath = filedialog.askopenfilename(
+            title=title,
+            filetypes=[("Text files", "*.txt"), ("All files", "*.*")],
+            parent=root,
+        )
+        return fpath or ""
+    finally:
+        root.destroy()
+
+
+def _find_app_browser() -> str | None:
+    """Finds Microsoft Edge or Google Chrome for --app mode on Windows/Linux."""
+    candidates = [
+        r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
+        r"C:\Program Files\Microsoft\Edge\Application\msedge.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Microsoft\Edge\Application\msedge.exe"),
+        shutil.which("msedge"),
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        shutil.which("google-chrome"),
+        shutil.which("chromium"),
+    ]
+    for path in candidates:
+        if path and os.path.isfile(path):
+            return path
+    return None
+
+
+class SpotifyBackend:
+    """Thread-safe backend state and workers for Spotify Upgrader."""
 
     def __init__(self):
-        self.window: webview.Window | None = None
         self.selected_source_path = ""
         self.selected_source_type = ""  # "folder" or "file"
         self.selected_output_dir = ""
         self.is_running = False
         self.stop_event = threading.Event()
+        self.shutdown_event = threading.Event()
+        self._lock = threading.Lock()
+        self._events: list[dict] = []
+        self._dialog_lock = threading.Lock()
 
-    def _eval(self, js_call: str):
-        if self.window:
-            try:
-                self.window.evaluate_js(js_call)
-            except Exception:
-                pass
+    def push_event(self, kind: str, **payload):
+        with self._lock:
+            self._events.append({"id": len(self._events) + 1, "kind": kind, **payload})
+
+    def get_events_since(self, since_id: int) -> list[dict]:
+        with self._lock:
+            if since_id < 0:
+                since_id = 0
+            return self._events[since_id:]
 
     def _log(self, msg: str, tone: str = ""):
-        self._eval(f"window.uiAppendLog({json.dumps(msg)}, {json.dumps(tone)})")
-
-    def _set_stat(self, key: str, val: int):
-        self._eval(f"window.uiSetStat({json.dumps(key)}, {int(val)})")
+        self.push_event("log", msg=msg, tone=tone)
 
     def _set_progress(self, done: int, total: int, status: str = ""):
-        self._eval(f"window.uiSetProgress({int(done)}, {int(total)}, {json.dumps(status)})")
+        self.push_event("progress", done=int(done), total=int(total), status=status)
 
     def _set_running(self, running: bool, status: str = ""):
         self.is_running = running
-        self._eval(f"window.uiSetRunning({json.dumps(running)}, {json.dumps(status)})")
+        self.push_event("running", running=running, status=status)
 
     def _alert(self, msg: str):
-        self._eval(f"window.uiAlert({json.dumps(msg)})")
+        self.push_event("alert", msg=msg)
 
-    def select_input_folder(self):
-        if self.is_running or not self.window:
+    def select_input_folder(self) -> dict:
+        if self.is_running:
             return {"path": ""}
-        dlg = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
-        res = self.window.create_file_dialog(dlg)
-        if not res:
+        with self._dialog_lock:
+            folder = _pick_folder("Select Input Cookies Folder")
+        if not folder:
             return {"path": ""}
-        folder = res[0]
         self.selected_source_path = folder
         self.selected_source_type = "folder"
         self._log(f"Selected input folder: {folder}", "green")
         return {"path": folder}
 
-    def select_input_file(self):
-        if self.is_running or not self.window:
+    def select_input_file(self) -> dict:
+        if self.is_running:
             return {"path": ""}
-        dlg = webview.FileDialog.OPEN if hasattr(webview, "FileDialog") else webview.OPEN_DIALOG
-        res = self.window.create_file_dialog(
-            dlg,
-            allow_multiple=False,
-            file_types=("Text files (*.txt)", "All files (*.*)"),
-        )
-        if not res:
+        with self._dialog_lock:
+            fpath = _pick_file("Select Input Cookies File (.txt)")
+        if not fpath:
             return {"path": ""}
-        fpath = res[0]
         self.selected_source_path = fpath
         self.selected_source_type = "file"
         self._log(f"Selected input file: {fpath}", "green")
         return {"path": fpath}
 
-    def select_output_folder(self):
-        if self.is_running or not self.window:
+    def select_output_folder(self) -> dict:
+        if self.is_running:
             return {"path": ""}
-        dlg = webview.FileDialog.FOLDER if hasattr(webview, "FileDialog") else webview.FOLDER_DIALOG
-        res = self.window.create_file_dialog(dlg)
-        if not res:
+        with self._dialog_lock:
+            folder = _pick_folder("Select Output Folder (creates 'results/' inside)")
+        if not folder:
             return {"path": ""}
-        folder = res[0]
         self.selected_output_dir = folder
         results_dir = os.path.join(folder, "results")
         self._log(f"Selected output folder: {results_dir}", "blue")
@@ -125,7 +171,7 @@ class SpotifyWebAPI:
 
     def _get_results_dir(self) -> str | None:
         if not self.selected_output_dir:
-            self._alert("Select an Output Folder first (Step 2)")
+            self._alert("Select an Output Folder first")
             return None
         results_dir = os.path.join(self.selected_output_dir, "results")
         os.makedirs(results_dir, exist_ok=True)
@@ -133,7 +179,7 @@ class SpotifyWebAPI:
 
     def _resolve_cookie_files(self) -> list[str] | None:
         if not self.selected_source_path:
-            self._alert("Select an Input Folder or .txt file first (Step 1)")
+            self._alert("Select an Input Folder or .txt file first")
             return None
         if self.selected_source_type == "file":
             if not os.path.isfile(self.selected_source_path):
@@ -167,8 +213,7 @@ class SpotifyWebAPI:
 
     def exit_app(self):
         self.stop_event.set()
-        if self.window:
-            self.window.destroy()
+        self.shutdown_event.set()
 
     def _save_manager_cookie(self, manager_dir: str, idx: int, email: str, country: str, plan: str, raw: str):
         os.makedirs(manager_dir, exist_ok=True)
@@ -201,7 +246,7 @@ class SpotifyWebAPI:
         if not results_dir:
             return
         self.stop_event.clear()
-        self._eval("window.uiResetStats()")
+        self.push_event("reset")
         self._set_running(True, "Scanning cookies...")
         threading.Thread(target=self._worker_check, args=(results_dir,), daemon=True).start()
 
@@ -246,7 +291,7 @@ class SpotifyWebAPI:
                         self._save_manager_cookie(
                             manager_dir, idx_m, res["email"], res["country"], res["plan_name"], res["raw"]
                         )
-                        manager_accounts.append({"cookies": res.get("cookies") or accounts[res["index"] - 1]["cookies"], "raw": res["raw"]})
+                        manager_accounts.append({"cookies": accounts[res["index"] - 1]["cookies"], "raw": res["raw"]})
 
                     tone = {
                         "MANAGER": "green",
@@ -285,7 +330,7 @@ class SpotifyWebAPI:
         if not results_dir:
             return
         self.stop_event.clear()
-        self._eval("window.uiClearLinks()")
+        self.push_event("clear_links")
         self._set_progress(0, 100, "Scanning cookies...")
         self._set_running(True, "Scanning for Individual accounts...")
         threading.Thread(target=self._worker_upgrade, args=(results_dir, bool(dry_run)), daemon=True).start()
@@ -357,7 +402,6 @@ class SpotifyWebAPI:
             else:
                 self._log("[*] No upgradeable Individual accounts found.", "yellow")
 
-            # Remove any intermediate manager.txt created by upgrade.py so results/ stays clean
             extra_mgr_txt = os.path.join(results_dir, "manager.txt")
             if os.path.exists(extra_mgr_txt):
                 try:
@@ -387,9 +431,7 @@ class SpotifyWebAPI:
                     links_results.append(r)
                     if r["status"] == "SUCCESS":
                         slots_text = f"{r['available_slots']}/{r['capacity']} Free"
-                        self._eval(
-                            f"window.uiAddLinkCard({json.dumps(r['email'])}, {json.dumps(slots_text)}, {json.dumps(r['invite_link'])})"
-                        )
+                        self.push_event("link", email=r["email"], slots=slots_text, link=r["invite_link"])
                         self._log(f"[Link {idx}/{total_mgr}] {r['invite_link']} | {r['address']} | {slots_text}", "green")
                     self._set_progress(idx, total_mgr, f"Saving {idx}/{total_mgr}...")
 
@@ -409,7 +451,7 @@ class SpotifyWebAPI:
         if not results_dir:
             return
         self.stop_event.clear()
-        self._eval("window.uiClearLinks()")
+        self.push_event("clear_links")
         self._set_progress(0, 100, "Generating Family invite links...")
         self._set_running(True, "Generating Family invite links...")
         threading.Thread(target=self._worker_link_gen, args=(results_dir,), daemon=True).start()
@@ -443,9 +485,7 @@ class SpotifyWebAPI:
                 links_results.append(r)
                 if r["status"] == "SUCCESS":
                     slots_text = f"{r['available_slots']}/{r['capacity']} Free"
-                    self._eval(
-                        f"window.uiAddLinkCard({json.dumps(r['email'])}, {json.dumps(slots_text)}, {json.dumps(r['invite_link'])})"
-                    )
+                    self.push_event("link", email=r["email"], slots=slots_text, link=r["invite_link"])
                     self._log(
                         f"[{idx}/{total}] {r['invite_link']} | {r['address']} | {slots_text}",
                         "green",
@@ -462,28 +502,122 @@ class SpotifyWebAPI:
             self._set_running(False, "Link generation failed.")
 
 
+def _make_handler(backend: SpotifyBackend, ui_bytes: bytes):
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format, *args):
+            return
+
+        def _send_json(self, data: dict, code: int = 200):
+            body = json.dumps(data).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _read_json(self) -> dict:
+            length = int(self.headers.get("Content-Length", "0") or 0)
+            if length <= 0:
+                return {}
+            raw = self.rfile.read(length)
+            try:
+                return json.loads(raw.decode("utf-8"))
+            except Exception:
+                return {}
+
+        def do_GET(self):
+            parsed = urlparse(self.path)
+            if parsed.path == "/":
+                self.send_response(200)
+                self.send_header("Content-Type", "text/html; charset=utf-8")
+                self.send_header("Content-Length", str(len(ui_bytes)))
+                self.end_headers()
+                self.wfile.write(ui_bytes)
+                return
+            if parsed.path == "/api/events":
+                qs = parse_qs(parsed.query)
+                since = int((qs.get("since") or ["0"])[0])
+                events = backend.get_events_since(since)
+                self._send_json({"events": events})
+                return
+            self.send_error(404)
+
+        def do_POST(self):
+            path = urlparse(self.path).path
+            if path == "/api/select-input-folder":
+                self._send_json(backend.select_input_folder())
+            elif path == "/api/select-input-file":
+                self._send_json(backend.select_input_file())
+            elif path == "/api/select-output-folder":
+                self._send_json(backend.select_output_folder())
+            elif path == "/api/start-check":
+                backend.start_check()
+                self._send_json({"ok": True})
+            elif path == "/api/start-upgrade":
+                data = self._read_json()
+                backend.start_upgrade(bool(data.get("dry_run", False)))
+                self._send_json({"ok": True})
+            elif path == "/api/start-link-gen":
+                backend.start_link_gen()
+                self._send_json({"ok": True})
+            elif path == "/api/stop":
+                backend.stop_current()
+                self._send_json({"ok": True})
+            elif path == "/api/open-results":
+                backend.open_results_dir()
+                self._send_json({"ok": True})
+            elif path == "/api/exit":
+                self._send_json({"ok": True})
+                backend.exit_app()
+            else:
+                self.send_error(404)
+
+    return Handler
+
+
 def launch_gui():
     if sys.stdout is None:
         sys.stdout = io.StringIO()
     if sys.stderr is None:
         sys.stderr = io.StringIO()
 
-    api = SpotifyWebAPI()
     ui_path = _resolve_ui_html()
-    with open(ui_path, "r", encoding="utf-8") as f:
-        ui_html = f.read()
+    with open(ui_path, "rb") as f:
+        ui_bytes = f.read()
 
-    window = webview.create_window(
-        "Spotify Upgrader",
-        html=ui_html,
-        js_api=api,
-        width=1140,
-        height=680,
-        min_size=(860, 580),
-        background_color="#080809",
-    )
-    api.window = window
-    webview.start(debug=False)
+    backend = SpotifyBackend()
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _make_handler(backend, ui_bytes))
+    port = server.server_address[1]
+    url = f"http://127.0.0.1:{port}/"
+
+    srv_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    srv_thread.start()
+
+    profile_dir = tempfile.mkdtemp(prefix="spotify_upgrader_ui_")
+    browser_exe = _find_app_browser()
+    proc = None
+    try:
+        if browser_exe:
+            proc = subprocess.Popen([
+                browser_exe,
+                f"--app={url}",
+                "--window-size=1140,700",
+                f"--user-data-dir={profile_dir}",
+                "--no-first-run",
+                "--no-default-browser-check",
+            ])
+            while proc.poll() is None and not backend.shutdown_event.is_set():
+                backend.shutdown_event.wait(0.25)
+        else:
+            webbrowser.open(url)
+            backend.shutdown_event.wait()
+    finally:
+        backend.stop_event.set()
+        if proc and proc.poll() is None:
+            proc.terminate()
+        server.shutdown()
+        server.server_close()
+        shutil.rmtree(profile_dir, ignore_errors=True)
 
 
 if __name__ == "__main__":
