@@ -11,6 +11,7 @@ from core import *  # noqa: F401,F403
 from check import run_check_cookies
 from link_gen import run_link_generator
 from upgrade import run_upgrade_accounts
+from gui import launch_gui
 
 
 # ---------------------------------------------------------------------------
@@ -37,7 +38,8 @@ def main():
         parser.print_help()
         return
 
-    center_console_window()
+    launch_gui()
+    return
     options = [
         ("check", "/check    - Check cookies & account details"),
         ("upgrade", "/upgrade  - Upgrade accounts to Premium Family"),

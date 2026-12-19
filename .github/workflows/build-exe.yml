@@ -30,11 +30,14 @@ jobs:
         run: |
           python -m nuitka `
             --onefile `
+            --windows-console-mode=disable `
+            --enable-plugin=tk-inter `
             --assume-yes-for-downloads `
             --include-module=core `
             --include-module=check `
             --include-module=upgrade `
             --include-module=link_gen `
+            --include-module=gui `
             --output-dir=dist `
             --output-filename=spotify.exe `
             scripts/spotify.py

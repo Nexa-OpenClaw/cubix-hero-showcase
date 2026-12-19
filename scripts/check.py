@@ -146,7 +146,7 @@ def check_single_account(account_idx: int, total_accounts: int, account_data: di
     return result
 
 
-def save_account_check(res: dict):
+def save_account_check(res: dict, results_dir: str = RESULTS_DIR):
     entry = (
         f"✅ SPOTIFY HIT\n"
         f"File: {res['source_file']}\n"
@@ -157,19 +157,20 @@ def save_account_check(res: dict):
         f"{res['raw']}\n"
         f"========================================\n\n"
     )
+    os.makedirs(results_dir, exist_ok=True)
     with file_lock:
         if res["status"] == "MANAGER":
-            target = MANAGER_FILE
+            target = os.path.join(results_dir, "manager.txt")
         elif res["status"] == "INVITED":
-            target = INVITED_FILE
+            target = os.path.join(results_dir, "invited.txt")
         elif res["status"] == "INDIVIDUAL":
-            target = INDIVIDUAL_FILE
+            target = os.path.join(results_dir, "individual.txt")
         elif res["status"] == "STUDENT":
-            target = STUDENT_FILE
+            target = os.path.join(results_dir, "student.txt")
         elif res["status"] == "FREE":
-            target = FREE_FILE
+            target = os.path.join(results_dir, "free.txt")
         else:
-            target = EXPIRED_FILE
+            target = os.path.join(results_dir, "expired.txt")
         with open(target, "a", encoding="utf-8") as f:
             f.write(entry)
 
