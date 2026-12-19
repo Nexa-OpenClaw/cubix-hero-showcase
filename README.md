@@ -22,11 +22,6 @@
 curl -fsSL https://raw.githubusercontent.com/sumitvoid/Spotify-Tools/main/install.sh | sh
 ```
 
-**Windows (PowerShell)**
-```powershell
-wsl -e sh -c "curl -fsSL https://raw.githubusercontent.com/sumitvoid/Spotify-Tools/main/install.sh | sh"
-```
-
 **Start Using**
 ```sh
 spotify
