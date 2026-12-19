@@ -1,7 +1,7 @@
 #!/bin/sh
 set -e
 
-BASE_URL="${SPOTIFY_INSTALL_BASE_URL:-https://sumitvoid.github.io/Spotify-Tools}"
+BASE_URL="${SPOTIFY_INSTALL_BASE_URL:-https://raw.githubusercontent.com/sumitvoid/Spotify-Tools/main}"
 if [ -n "${SPOTIFY_INSTALL_DIR:-}" ]; then
     INSTALL_DIR="$SPOTIFY_INSTALL_DIR"
 elif [ "$(basename "$(pwd)")" = "spotify-tools" ] || [ "$(basename "$(pwd)")" = "Spotify-Tools" ]; then
