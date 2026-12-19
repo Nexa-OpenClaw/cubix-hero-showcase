@@ -81,10 +81,10 @@ strong{font-size:44px;letter-spacing:-2px}
     Spotify Upgrader
   </div>
   <div class="nav">
-    <button id="tab-check" class="active" onclick="switchTab('check')">Check Cookies</button>
-    <button id="tab-upgrade" onclick="switchTab('upgrade')">Upgrade Family</button>
+    <button id="tab-upgrade" class="active" onclick="switchTab('upgrade')">Auto Upgrade</button>
+    <button id="tab-check" onclick="switchTab('check')">Check Cookies</button>
     <button id="tab-linkgen" onclick="switchTab('linkgen')">Link Gen</button>
-    <label id="dryRunWrap" class="dry-toggle"><input id="dryRunChk" type="checkbox"> Dry Run</label>
+    <label id="dryRunWrap" class="dry-toggle" style="display:flex"><input id="dryRunChk" type="checkbox"> Dry Run</label>
     <button onclick="openResults()">Results Folder</button>
     <button class="exit" onclick="exitApp()">Exit</button>
   </div>
@@ -126,7 +126,7 @@ strong{font-size:44px;letter-spacing:-2px}
       <small id="dialStatus">Idle</small>
     </div>
     <div class="start-wrap">
-      <button id="btnRun" class="start" onclick="runActiveTab()">▶　Start Scan</button>
+      <button id="btnRun" class="start" onclick="runActiveTab()">⚡　Start Upgrade</button>
       <button id="btnStop" class="stop" onclick="stopRun()">Stop</button>
     </div>
   </article>
@@ -134,7 +134,7 @@ strong{font-size:44px;letter-spacing:-2px}
 </main>
 <div id="toast" class="toast">Copied</div>
 <script>
-  let activeTab = "check";
+  let activeTab = "upgrade";
   let isRunning = false;
 
   function nowTime() {

@@ -4,6 +4,7 @@
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -20,13 +21,11 @@ from core import (  # noqa: E402
     find_cookie_files,
     parse_accounts_from_file,
 )
-from check import check_single_account, save_account_check  # noqa: E402
+from check import check_single_account  # noqa: E402
 from link_gen import generate_link_for_manager  # noqa: E402
 from upgrade import (  # noqa: E402
-    _save_upgraded_manager,
     check_single_upgrade_account,
     implant_single_upgrade,
-    resolve_individuals_file,
 )
 
 
@@ -171,18 +170,39 @@ class SpotifyWebAPI:
         if self.window:
             self.window.destroy()
 
+    def _save_manager_cookie(self, manager_dir: str, idx: int, email: str, country: str, plan: str, raw: str):
+        os.makedirs(manager_dir, exist_ok=True)
+        safe_email = re.sub(r"[^a-zA-Z0-9._-]+", "_", email or "unknown").strip("_") or "unknown"
+        fname = f"manager_{idx:03d}_{safe_email[:40]}.txt"
+        fpath = os.path.join(manager_dir, fname)
+        with open(fpath, "w", encoding="utf-8") as f:
+            f.write(f"Email: {email}\nCountry: {country}\nPlan: {plan}\n{raw.strip()}\n")
+
+    def _write_links_txt(self, results_dir: str, links_results: list[dict]) -> int:
+        links_txt = os.path.join(results_dir, "links.txt")
+        success_count = 0
+        with open(links_txt, "w", encoding="utf-8") as f:
+            for r in links_results:
+                if r.get("status") == "SUCCESS" and r.get("invite_link"):
+                    success_count += 1
+                    f.write(f"Link: {r['invite_link']}\n")
+                    f.write(f"Address: {r.get('address', 'Not found')}\n")
+                    f.write(f"Capacity: {r.get('available_slots', 0)} Free / {r.get('capacity', 6)} Max\n")
+                    f.write("=" * 40 + "\n\n")
+        return success_count
+
     def start_check(self):
         if self.is_running:
             return
         if not self.selected_source_path:
-            self._alert("Select an Input Folder or .txt file first (Step 1)")
+            self._alert("Select an Input Folder or .txt file first")
             return
         results_dir = self._get_results_dir()
         if not results_dir:
             return
         self.stop_event.clear()
         self._eval("window.uiResetStats()")
-        self._set_running(True, "Preparing cookie files...")
+        self._set_running(True, "Scanning cookies...")
         threading.Thread(target=self._worker_check, args=(results_dir,), daemon=True).start()
 
     def _worker_check(self, results_dir: str):
@@ -205,14 +225,9 @@ class SpotifyWebAPI:
                 self._set_running(False, "No valid cookies found.")
                 return
 
-            for fname in ("manager.txt", "invited.txt", "individual.txt", "student.txt", "free.txt", "expired.txt"):
-                with open(os.path.join(results_dir, fname), "w", encoding="utf-8"):
-                    pass
-
-            self._set_stat("TOTAL", total)
-            self._log(f"[*] Checking {total} unique account(s) with {NUM_THREADS} threads...", "green")
-
-            counts = {"MANAGER": 0, "INVITED": 0, "INDIVIDUAL": 0, "STUDENT": 0, "EXPIRED": 0}
+            self._log(f"[*] Scanning {total} unique account(s) with {NUM_THREADS} threads...", "green")
+            manager_dir = os.path.join(results_dir, "manager cookies")
+            manager_accounts = []
             done = 0
 
             with ThreadPoolExecutor(max_workers=NUM_THREADS) as executor:
@@ -224,15 +239,14 @@ class SpotifyWebAPI:
                     if self.stop_event.is_set():
                         break
                     res = fut.result()
-                    save_account_check(res, results_dir=results_dir)
                     done += 1
                     st = res["status"]
-                    if st in ("MANAGER", "INVITED", "INDIVIDUAL", "STUDENT"):
-                        counts[st] += 1
-                        self._set_stat(st, counts[st])
-                    else:
-                        counts["EXPIRED"] += 1
-                        self._set_stat("EXPIRED", counts["EXPIRED"])
+                    if st == "MANAGER":
+                        idx_m = len(manager_accounts) + 1
+                        self._save_manager_cookie(
+                            manager_dir, idx_m, res["email"], res["country"], res["plan_name"], res["raw"]
+                        )
+                        manager_accounts.append({"cookies": res.get("cookies") or accounts[res["index"] - 1]["cookies"], "raw": res["raw"]})
 
                     tone = {
                         "MANAGER": "green",
@@ -245,42 +259,59 @@ class SpotifyWebAPI:
                         f"[{done}/{total}] {st:<10} | {res['email']} | {res['country']} | {res['plan_name']}",
                         tone,
                     )
-                    self._set_progress(done, total, f"Checking {done}/{total}...")
+                    self._set_progress(done, total, f"Scanning {done}/{total}...")
 
-            self._log(f"[✓] Check complete. Saved to {results_dir}", "green")
-            self._set_running(False, f"Check complete ({done}/{total} processed).")
+            if manager_accounts and not self.stop_event.is_set():
+                self._log(f"[*] Extracting links for {len(manager_accounts)} manager(s)...", "blue")
+                links_results = [
+                    generate_link_for_manager(i, len(manager_accounts), acc)
+                    for i, acc in enumerate(manager_accounts, 1)
+                ]
+                saved_links = self._write_links_txt(results_dir, links_results)
+                self._log(f"[✓] Saved {len(manager_accounts)} manager(s) & {saved_links} link(s) to results/", "green")
+
+            self._set_running(False, f"Scan complete ({done}/{total}).")
         except Exception as e:
             self._log(f"[!] Error: {e}", "red")
-            self._set_running(False, "Check failed.")
+            self._set_running(False, "Scan failed.")
 
     def start_upgrade(self, dry_run: bool = False):
         if self.is_running:
+            return
+        if not self.selected_source_path:
+            self._alert("Select an Input Folder or .txt file first")
             return
         results_dir = self._get_results_dir()
         if not results_dir:
             return
         self.stop_event.clear()
-        self._set_progress(0, 100, "Running /upgrade...")
-        self._set_running(True, "Running /upgrade...")
+        self._eval("window.uiClearLinks()")
+        self._set_progress(0, 100, "Scanning cookies...")
+        self._set_running(True, "Scanning for Individual accounts...")
         threading.Thread(target=self._worker_upgrade, args=(results_dir, bool(dry_run)), daemon=True).start()
 
     def _worker_upgrade(self, results_dir: str, dry_run: bool):
         try:
-            cookie_file = resolve_individuals_file(None, results_dir=results_dir)
-            if not cookie_file:
-                self._log(f"[!] Could not find {os.path.join(results_dir, 'individual.txt')}. Run Check first.", "red")
-                self._set_running(False, "Missing individual.txt.")
+            cookie_files = self._resolve_cookie_files()
+            if not cookie_files:
+                self._log("[!] No cookie .txt files found in selected source.", "red")
+                self._set_running(False, "No cookie .txt files found.")
                 return
 
-            accounts = dedupe_accounts_by_sp_dc(parse_accounts_from_file(cookie_file))
+            accounts = []
+            for fpath in cookie_files:
+                accounts.extend(parse_accounts_from_file(fpath))
+            accounts = dedupe_accounts_by_sp_dc(accounts)
+
             total = len(accounts)
             if total == 0:
-                self._log("[!] No accounts found in individual.txt.", "yellow")
-                self._set_running(False, "No individual accounts found.")
+                self._log("[!] No valid Spotify cookies found.", "yellow")
+                self._set_running(False, "No valid cookies found.")
                 return
 
-            self._log(f"[*] Phase 1: Checking {total} account(s) for Family upgrade...", "green")
+            self._log(f"[*] Phase 1: Scanning {total} account(s) for Individual plans...", "green")
             check_results = []
+            manager_entries = []
             done = 0
 
             with ThreadPoolExecutor(max_workers=NUM_THREADS) as executor:
@@ -292,9 +323,9 @@ class SpotifyWebAPI:
                     if self.stop_event.is_set():
                         break
                     res = fut.result()
-                    if res["status"] == "MANAGER" and not dry_run:
-                        _save_upgraded_manager(res, results_dir=results_dir)
                     check_results.append(res)
+                    if res["status"] == "MANAGER":
+                        manager_entries.append(res)
                     done += 1
                     tone = {
                         "UPGRADE": "purple",
@@ -305,29 +336,68 @@ class SpotifyWebAPI:
                         f"[{done}/{total}] {res['status']:<8} | {res.get('email', 'Unknown')} | {res.get('reason', res.get('plan_name', ''))}",
                         tone,
                     )
-                    self._set_progress(done, total, f"Checking upgrade {done}/{total}...")
+                    self._set_progress(done, total, f"Scanning {done}/{total}...")
 
             upgrade_ready = [r for r in check_results if r["status"] == "UPGRADE"]
-            if not upgrade_ready or self.stop_event.is_set():
-                self._set_running(False, f"Upgrade check complete ({len(upgrade_ready)} upgradeable).")
-                return
+            if upgrade_ready and not self.stop_event.is_set():
+                self._log(f"[*] Phase 2: Upgrading {len(upgrade_ready)} Individual account(s) to Family...", "purple")
+                for idx, item in enumerate(upgrade_ready, 1):
+                    if self.stop_event.is_set():
+                        break
+                    out = implant_single_upgrade(item, dry_run=dry_run, results_dir=results_dir)
+                    st = out.get("status")
+                    ok = st in ("UPGRADED", "DRY_RUN", "MANAGER")
+                    if st in ("UPGRADED", "MANAGER") and not dry_run:
+                        manager_entries.append(out)
+                    self._log(
+                        f"[Upgrade {idx}/{len(upgrade_ready)}] {st} | {out.get('email', 'Unknown')} | {out.get('reason', '')}",
+                        "green" if ok else "red",
+                    )
+                    self._set_progress(idx, len(upgrade_ready), f"Upgrading {idx}/{len(upgrade_ready)}...")
+            else:
+                self._log("[*] No upgradeable Individual accounts found.", "yellow")
 
-            self._log(f"[*] Phase 2: Upgrading {len(upgrade_ready)} eligible account(s)...", "purple")
-            upgraded_ok = 0
-            for idx, item in enumerate(upgrade_ready, 1):
-                if self.stop_event.is_set():
-                    break
-                out = implant_single_upgrade(item, dry_run=dry_run, results_dir=results_dir)
-                ok = out.get("status") in ("UPGRADED", "DRY_RUN", "MANAGER")
-                if ok:
-                    upgraded_ok += 1
-                self._log(
-                    f"[Upgrade {idx}/{len(upgrade_ready)}] {out.get('status')} | {out.get('email', 'Unknown')} | {out.get('reason', '')}",
-                    "green" if ok else "red",
-                )
-                self._set_progress(idx, len(upgrade_ready), f"Upgrading {idx}/{len(upgrade_ready)}...")
+            # Remove any intermediate manager.txt created by upgrade.py so results/ stays clean
+            extra_mgr_txt = os.path.join(results_dir, "manager.txt")
+            if os.path.exists(extra_mgr_txt):
+                try:
+                    os.remove(extra_mgr_txt)
+                except Exception:
+                    pass
 
-            self._set_running(False, f"Upgrade finished ({upgraded_ok}/{len(upgrade_ready)} succeeded).")
+            if manager_entries and not dry_run and not self.stop_event.is_set():
+                manager_dir = os.path.join(results_dir, "manager cookies")
+                links_results = []
+                total_mgr = len(manager_entries)
+                self._log(f"[*] Phase 3: Saving {total_mgr} manager cookie(s) & extracting links...", "blue")
+                for idx, m in enumerate(manager_entries, 1):
+                    if self.stop_event.is_set():
+                        break
+                    raw = m.get("raw", "")
+                    cookies = m.get("cookies") or {}
+                    self._save_manager_cookie(
+                        manager_dir,
+                        idx,
+                        m.get("email", "Unknown"),
+                        m.get("country", "Unknown"),
+                        m.get("plan_name", "Premium Family"),
+                        raw,
+                    )
+                    r = generate_link_for_manager(idx, total_mgr, {"cookies": cookies, "raw": raw})
+                    links_results.append(r)
+                    if r["status"] == "SUCCESS":
+                        slots_text = f"{r['available_slots']}/{r['capacity']} Free"
+                        self._eval(
+                            f"window.uiAddLinkCard({json.dumps(r['email'])}, {json.dumps(slots_text)}, {json.dumps(r['invite_link'])})"
+                        )
+                        self._log(f"[Link {idx}/{total_mgr}] {r['invite_link']} | {r['address']} | {slots_text}", "green")
+                    self._set_progress(idx, total_mgr, f"Saving {idx}/{total_mgr}...")
+
+                saved_links = self._write_links_txt(results_dir, links_results)
+                self._log(f"[✓] Saved to 'manager cookies/' ({total_mgr}) & 'links.txt' ({saved_links})", "green")
+                self._set_running(False, f"Done ({total_mgr} managers, {saved_links} links).")
+            else:
+                self._set_running(False, "Upgrade pipeline finished.")
         except Exception as e:
             self._log(f"[!] Upgrade error: {e}", "red")
             self._set_running(False, "Upgrade failed.")
@@ -346,59 +416,47 @@ class SpotifyWebAPI:
 
     def _worker_link_gen(self, results_dir: str):
         try:
-            manager_file = os.path.join(results_dir, "manager.txt")
-            if not os.path.exists(manager_file):
-                self._log(f"[!] No {manager_file} found. Run Check first.", "red")
-                self._set_running(False, "Missing manager.txt.")
+            manager_dir = os.path.join(results_dir, "manager cookies")
+            cookie_files = find_cookie_files(manager_dir, results_dir_name="__none__") if os.path.isdir(manager_dir) else []
+            if not cookie_files:
+                self._log(f"[!] No manager cookies found in {manager_dir}. Run Upgrade first.", "red")
+                self._set_running(False, "No manager cookies found.")
                 return
 
-            accounts = dedupe_accounts_by_sp_dc(parse_accounts_from_file(manager_file))
+            accounts = []
+            for fpath in cookie_files:
+                accounts.extend(parse_accounts_from_file(fpath))
+            accounts = dedupe_accounts_by_sp_dc(accounts)
+
             total = len(accounts)
             if total == 0:
-                self._log("[!] No manager accounts found in manager.txt.", "yellow")
-                self._set_running(False, "No manager accounts found.")
+                self._log("[!] No valid manager cookies found.", "yellow")
+                self._set_running(False, "No manager cookies found.")
                 return
 
             self._log(f"[*] Extracting Family invite links for {total} manager(s)...", "blue")
             links_results = []
-            success_count = 0
-
             for idx, acc in enumerate(accounts, 1):
                 if self.stop_event.is_set():
                     break
                 r = generate_link_for_manager(idx, total, acc)
                 links_results.append(r)
                 if r["status"] == "SUCCESS":
-                    success_count += 1
-                    slots_text = f"{r['available_slots']}/{r['capacity']} Free Slots"
+                    slots_text = f"{r['available_slots']}/{r['capacity']} Free"
                     self._eval(
                         f"window.uiAddLinkCard({json.dumps(r['email'])}, {json.dumps(slots_text)}, {json.dumps(r['invite_link'])})"
                     )
                     self._log(
-                        f"[{idx}/{total}] {r['email']} | {slots_text} | {r['invite_link']}",
+                        f"[{idx}/{total}] {r['invite_link']} | {r['address']} | {slots_text}",
                         "green",
                     )
                 else:
                     self._log(f"[{idx}/{total}] {r['email']} | Expired / Inactive", "red")
                 self._set_progress(idx, total, f"Extracting links {idx}/{total}...")
 
-            links_txt = os.path.join(results_dir, "links.txt")
-            links_json = os.path.join(results_dir, "links.json")
-            with open(links_txt, "w", encoding="utf-8") as f:
-                for r in links_results:
-                    if r["status"] == "SUCCESS":
-                        f.write(f"Email: {r['email']}\n")
-                        f.write(f"Address: {r['address']}\n")
-                        f.write(f"Slots: {r['available_slots']} Free / {r['capacity']} Max\n")
-                        f.write(f"Link: {r['invite_link']}\n")
-                        f.write(f"Upcoming Payment: {r.get('upcoming_payment', 'None')}\n")
-                        f.write("=" * 60 + "\n\n")
-
-            with open(links_json, "w", encoding="utf-8") as f:
-                json.dump(links_results, f, indent=2, ensure_ascii=False)
-
-            self._log(f"[✓] Saved {success_count} invite link(s) to {links_txt} & links.json", "green")
-            self._set_running(False, f"Link generation complete ({success_count}/{total} active).")
+            saved_links = self._write_links_txt(results_dir, links_results)
+            self._log(f"[✓] Saved {saved_links} link(s) to {os.path.join(results_dir, 'links.txt')}", "green")
+            self._set_running(False, f"Link generation complete ({saved_links}/{total} active).")
         except Exception as e:
             self._log(f"[!] Link Gen error: {e}", "red")
             self._set_running(False, "Link generation failed.")
