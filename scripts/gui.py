@@ -33,6 +33,7 @@ def _resolve_ui_html() -> str:
     """Finds ui.html whether running from source or Nuitka onefile."""
     candidates = [
         os.path.join(_HERE, "ui.html"),
+        os.path.join(_HERE, "scripts", "ui.html"),
         os.path.join(os.path.dirname(_HERE), "scripts", "ui.html"),
     ]
     if getattr(sys, "frozen", False):
@@ -42,7 +43,7 @@ def _resolve_ui_html() -> str:
     for path in candidates:
         if os.path.isfile(path):
             return path
-    raise FileNotFoundError("Could not locate ui.html")
+    raise FileNotFoundError(f"Could not locate ui.html (checked: {candidates})")
 
 
 class SpotifyWebAPI:

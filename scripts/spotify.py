@@ -38,7 +38,19 @@ def main():
         parser.print_help()
         return
 
-    launch_gui()
+    try:
+        launch_gui()
+    except Exception as exc:
+        import traceback
+        err_msg = f"Failed to start Spotify Multi-Tool Suite:\n\n{exc}\n\n{traceback.format_exc()}"
+        if os.name == "nt":
+            try:
+                import ctypes
+                ctypes.windll.user32.MessageBoxW(0, err_msg, "Spotify Multi-Tool Suite - Startup Error", 0x10)
+            except Exception:
+                pass
+        sys.stderr.write(err_msg + "\n")
+        sys.exit(1)
     return
     options = [
         ("check", "/check    - Check cookies & account details"),
