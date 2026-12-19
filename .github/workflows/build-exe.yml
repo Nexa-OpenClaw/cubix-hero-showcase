@@ -1,4 +1,4 @@
-name: Build Native Windows EXE (Nuitka)
+name: Build Spotify Upgrader EXE (Nuitka)
 
 on:
   workflow_dispatch:
@@ -52,11 +52,11 @@ jobs:
             --include-package-data=pythonnet `
             --include-data-files=scripts/ui.html=scripts/ui.html `
             --output-dir=dist `
-            --output-filename=spotify.exe `
+            --output-filename=Spotify-Upgrader.exe `
             scripts/spotify.py
 
-      - name: Upload spotify.exe artifact
+      - name: Upload Spotify-Upgrader.exe artifact
         uses: actions/upload-artifact@v4
         with:
-          name: spotify-exe
-          path: dist/spotify.exe
+          name: spotify-upgrader-exe
+          path: dist/Spotify-Upgrader.exe

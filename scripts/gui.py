@@ -404,13 +404,13 @@ def launch_gui():
     api = SpotifyWebAPI()
     ui_path = _resolve_ui_html()
     window = webview.create_window(
-        "Spotify Multi-Tool Suite",
+        "Spotify Upgrader",
         url=ui_path,
         js_api=api,
-        width=1060,
-        height=720,
-        min_size=(900, 600),
-        background_color="#090b0f",
+        width=1200,
+        height=780,
+        min_size=(820, 620),
+        background_color="#080809",
     )
     api.window = window
     webview.start(debug=False)

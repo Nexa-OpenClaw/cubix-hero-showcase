@@ -1,752 +1,294 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Spotify Multi-Tool Suite</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spotify Upgrader</title>
 <style>
-  :root {
-    --bg: #090b0f;
-    --surface: #11141b;
-    --surface-2: #171b24;
-    --surface-hover: #1d222e;
-    --border: rgba(255, 255, 255, 0.08);
-    --border-strong: rgba(255, 255, 255, 0.14);
-    --text: #f3f5f8;
-    --muted: #8b94a5;
-    --green: #1ed760;
-    --green-dim: rgba(30, 215, 96, 0.14);
-    --purple: #a855f7;
-    --purple-dim: rgba(168, 85, 247, 0.14);
-    --blue: #3b82f6;
-    --blue-dim: rgba(59, 130, 246, 0.14);
-    --yellow: #facc15;
-    --red: #ef4444;
-    --red-dim: rgba(239, 68, 68, 0.14);
-    --radius: 14px;
-    --radius-sm: 10px;
-  }
-
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-
-  body {
-    font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
-    background: radial-gradient(circle at 18% 0%, rgba(30, 215, 96, 0.08), transparent 42%),
-                radial-gradient(circle at 88% 12%, rgba(168, 85, 247, 0.07), transparent 38%),
-                var(--bg);
-    color: var(--text);
-    height: 100vh;
-    overflow: hidden;
-    user-select: none;
-    display: flex;
-  }
-
-  /* Sidebar */
-  .sidebar {
-    width: 230px;
-    background: rgba(17, 20, 27, 0.85);
-    backdrop-filter: blur(20px);
-    border-right: 1px solid var(--border);
-    display: flex;
-    flex-direction: column;
-    padding: 20px 14px;
-    flex-shrink: 0;
-  }
-
-  .brand {
-    display: flex;
-    align-items: center;
-    gap: 11px;
-    padding: 4px 8px 22px;
-  }
-
-  .brand-icon {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
-    background: linear-gradient(135deg, #1ed760, #129b42);
-    display: grid;
-    place-items: center;
-    box-shadow: 0 6px 20px rgba(30, 215, 96, 0.25);
-  }
-
-  .brand-title {
-    font-size: 14px;
-    font-weight: 700;
-    letter-spacing: -0.01em;
-  }
-
-  .brand-sub {
-    font-size: 11px;
-    color: var(--muted);
-  }
-
-  .nav-label {
-    font-size: 10px;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
-    padding: 0 10px 8px;
-    font-weight: 600;
-  }
-
-  .nav-item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    padding: 10px 12px;
-    border-radius: var(--radius-sm);
-    color: var(--muted);
-    font-size: 13px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.16s ease;
-    border: 1px solid transparent;
-    margin-bottom: 4px;
-  }
-
-  .nav-item:hover {
-    background: var(--surface-hover);
-    color: var(--text);
-  }
-
-  .nav-item.active {
-    background: rgba(30, 215, 96, 0.11);
-    color: var(--green);
-    border-color: rgba(30, 215, 96, 0.25);
-    font-weight: 600;
-  }
-
-  .nav-item svg { width: 17px; height: 17px; flex-shrink: 0; }
-
-  .sidebar-footer {
-    margin-top: auto;
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding-top: 14px;
-    border-top: 1px solid var(--border);
-  }
-
-  .btn-ghost {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    padding: 9px 12px;
-    border-radius: var(--radius-sm);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    color: var(--text);
-    font-size: 12.5px;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-
-  .btn-ghost:hover {
-    background: var(--surface-hover);
-    border-color: var(--border-strong);
-  }
-
-  .btn-exit:hover {
-    background: var(--red-dim);
-    border-color: rgba(239, 68, 68, 0.35);
-    color: #fca5a5;
-  }
-
-  /* Main Area */
-  .main {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    padding: 20px 24px;
-    gap: 14px;
-    overflow: hidden;
-  }
-
-  /* Pickers Row */
-  .pickers {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 12px;
-  }
-
-  .card {
-    background: rgba(17, 20, 27, 0.88);
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 14px 16px;
-    backdrop-filter: blur(12px);
-  }
-
-  .card-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    margin-bottom: 10px;
-    gap: 8px;
-  }
-
-  .card-title {
-    font-size: 12px;
-    font-weight: 600;
-    color: var(--text);
-    display: flex;
-    align-items: center;
-    gap: 7px;
-  }
-
-  .step-pill {
-    font-size: 10px;
-    font-weight: 700;
-    padding: 2px 7px;
-    border-radius: 999px;
-    background: var(--surface-2);
-    border: 1px solid var(--border-strong);
-    color: var(--muted);
-  }
-
-  .btn-group {
-    display: flex;
-    gap: 6px;
-  }
-
-  .btn-sm {
-    padding: 6px 11px;
-    font-size: 11.5px;
-    font-weight: 600;
-    border-radius: 8px;
-    border: 1px solid var(--border-strong);
-    background: var(--surface-2);
-    color: var(--text);
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-
-  .btn-sm:hover {
-    background: var(--surface-hover);
-    transform: translateY(-1px);
-  }
-
-  .path-box {
-    font-family: "Cascadia Code", "Consolas", monospace;
-    font-size: 11.5px;
-    color: var(--muted);
-    background: rgba(9, 11, 15, 0.75);
-    border: 1px solid var(--border);
-    border-radius: 9px;
-    padding: 8px 10px;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .path-box.selected { color: var(--green); border-color: rgba(30, 215, 96, 0.25); }
-  .path-box.selected-blue { color: #93c5fd; border-color: rgba(59, 130, 246, 0.28); }
-
-  /* Stats Row */
-  .stats {
-    display: grid;
-    grid-template-columns: repeat(6, 1fr);
-    gap: 10px;
-  }
-
-  .stat-card {
-    background: var(--surface);
-    border: 1px solid var(--border);
-    border-radius: 12px;
-    padding: 10px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-  }
-
-  .stat-label {
-    font-size: 11px;
-    color: var(--muted);
-    display: flex;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .dot { width: 7px; height: 7px; border-radius: 50%; }
-  .stat-val { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
-
-  /* Action Bar + Progress */
-  .action-bar {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 14px;
-  }
-
-  .action-left {
-    display: flex;
-    align-items: center;
-    gap: 12px;
-  }
-
-  .btn-primary {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    padding: 10px 18px;
-    border-radius: 10px;
-    border: none;
-    font-size: 13px;
-    font-weight: 700;
-    cursor: pointer;
-    transition: all 0.16s ease;
-    color: #050806;
-    background: linear-gradient(135deg, #1ed760, #16b84f);
-    box-shadow: 0 6px 20px rgba(30, 215, 96, 0.22);
-  }
-
-  .btn-primary.purple {
-    color: #ffffff;
-    background: linear-gradient(135deg, #a855f7, #7e22ce);
-    box-shadow: 0 6px 20px rgba(168, 85, 247, 0.25);
-  }
-
-  .btn-primary.blue {
-    color: #ffffff;
-    background: linear-gradient(135deg, #3b82f6, #1d4ed8);
-    box-shadow: 0 6px 20px rgba(59, 130, 246, 0.25);
-  }
-
-  .btn-primary:hover:not(:disabled) {
-    transform: translateY(-1px);
-    filter: brightness(1.08);
-  }
-
-  .btn-primary:disabled, .btn-stop:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
-    transform: none;
-  }
-
-  .btn-stop {
-    padding: 10px 14px;
-    border-radius: 10px;
-    border: 1px solid rgba(239, 68, 68, 0.35);
-    background: var(--red-dim);
-    color: #fca5a5;
-    font-size: 12.5px;
-    font-weight: 600;
-    cursor: pointer;
-    transition: all 0.15s ease;
-  }
-
-  .toggle-wrap {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    font-size: 12.5px;
-    color: var(--muted);
-    cursor: pointer;
-  }
-
-  .toggle-wrap input { accent-color: var(--purple); width: 15px; height: 15px; cursor: pointer; }
-
-  .progress-wrap {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    gap: 5px;
-  }
-
-  .progress-meta {
-    display: flex;
-    justify-content: space-between;
-    font-size: 11.5px;
-    color: var(--muted);
-  }
-
-  .progress-track {
-    height: 7px;
-    background: var(--surface-2);
-    border-radius: 999px;
-    overflow: hidden;
-    border: 1px solid var(--border);
-  }
-
-  .progress-fill {
-    height: 100%;
-    width: 0%;
-    background: linear-gradient(90deg, #1ed760, #3b82f6);
-    border-radius: 999px;
-    transition: width 0.25s ease;
-  }
-
-  /* Log & Links Panel */
-  .workspace-card {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-
-  .log-box {
-    flex: 1;
-    background: #07090c;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 12px 14px;
-    font-family: "Cascadia Code", "Consolas", monospace;
-    font-size: 12px;
-    line-height: 1.55;
-    overflow-y: auto;
-    user-select: text;
-  }
-
-  .log-line { margin-bottom: 2px; word-break: break-word; }
-  .log-green { color: #4ade80; }
-  .log-blue { color: #60a5fa; }
-  .log-purple { color: #c084fc; }
-  .log-yellow { color: #facc15; }
-  .log-red { color: #f87171; }
-  .log-muted { color: #8b94a5; }
-
-  .links-grid {
-    display: none;
-    flex-direction: column;
-    gap: 8px;
-    margin-bottom: 10px;
-    max-height: 185px;
-    overflow-y: auto;
-  }
-
-  .links-grid.visible { display: flex; }
-
-  .link-item {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: 10px;
-    padding: 10px 12px;
-  }
-
-  .link-email { font-size: 12.5px; font-weight: 600; }
-  .link-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
-  .link-url { font-family: "Cascadia Code", monospace; font-size: 11.5px; color: var(--green); }
-
-  .toast {
-    position: fixed;
-    bottom: 20px;
-    right: 24px;
-    background: #171b24;
-    border: 1px solid rgba(30, 215, 96, 0.35);
-    color: var(--text);
-    padding: 10px 16px;
-    border-radius: 10px;
-    font-size: 12.5px;
-    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
-    opacity: 0;
-    transform: translateY(10px);
-    transition: all 0.2s ease;
-    pointer-events: none;
-  }
-
-  .toast.show { opacity: 1; transform: translateY(0); }
-
-  ::-webkit-scrollbar { width: 7px; height: 7px; }
-  ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 999px; }
-  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24); }
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 35% 0,#370811,transparent 49%),#080809;color:#fafafa;font:16px "Segoe UI",system-ui,sans-serif;min-height:100vh;user-select:none}
+main{width:min(1200px,93%);margin:auto;padding:22px 0}
+header,.brand,.row,button{display:flex;align-items:center;gap:12px}
+header,.row{justify-content:space-between}
+header{border-bottom:1px solid #ffffff20;padding-bottom:16px;flex-wrap:wrap;gap:12px}
+.brand{font-size:21px;font-weight:700;letter-spacing:-.6px}
+.nav{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.nav button{padding:8px 14px;font-size:13px;background:#ffffff06;border:1px solid #ffffff28;cursor:pointer;transition:all .15s ease}
+.nav button:hover{background:#ffffff14;border-color:#ffffff55}
+.nav button.active{background:linear-gradient(110deg,#ff1635,#d90021);border-color:#ff4561;box-shadow:0 4px 18px #ff002534}
+.nav button.exit:hover{background:#ff163526;border-color:#ff4561;color:#ffb4be}
+small,time,p{color:#b6b4bb}
+.title-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:20px 0}
+h1{font-size:clamp(24px,2.3vw,32px);letter-spacing:-1px;margin:0}
+h1:before{content:'☑';color:#ff1435;margin-right:12px}
+.dry-toggle{display:none;align-items:center;gap:8px;font-size:14px;color:#d6d4db;cursor:pointer}
+.dry-toggle input{accent-color:#ff1635;width:16px;height:16px;cursor:pointer}
+section{display:grid;grid-template-columns:1fr 1fr;gap:20px;margin-bottom:20px}
+article{border:1px solid #ffffff32;border-radius:18px;background:linear-gradient(140deg,#ffffff08,transparent),#101012bf;padding:22px}
+.drop,.progress{display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center}
+.drop{border:1.5px dashed #ffffff70;padding:28px 16px 24px;background:radial-gradient(ellipse at top,#ff153111,transparent 77%),#110e1170;transition:border-color .15s ease}
+.drop.ready{border-color:#ff4561;border-style:solid}
+.folder{position:relative;isolation:isolate;width:94px;height:64px;background:linear-gradient(145deg,#cc1635,#510617 65%,#a60823);border:1px solid #ff4561;border-radius:4px 11px 11px 11px;box-shadow:inset 0 2px 6px #ffb2b849,0 8px 35px #ff002534;font:36px/62px Arial;margin:8px 0 15px}
+.folder:before{content:"";position:absolute;left:-1px;top:-12px;width:45px;height:12px;background:#bf1432;border-radius:8px 8px 0 0;clip-path:polygon(0 0,76% 0,100% 100%,0 100%)}
+h2{font-size:21px;margin:0;letter-spacing:-.45px}
+p{margin:6px 0 16px;font-size:14px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+p.selected{color:#ff8fa0;font-family:Consolas,monospace;font-size:12.5px}
+button{font:600 14px "Segoe UI",sans-serif;color:white;background:#ffffff08;border:1px solid #ffffff49;border-radius:9px;padding:10px 16px;justify-content:center;cursor:pointer;transition:all .15s ease}
+button:hover:not(:disabled){background:#ffffff18;border-color:#ffffff80}
+button:disabled{opacity:.45;cursor:not-allowed}
+.actions{display:flex;flex-wrap:wrap;justify-content:center;gap:10px}
+.lower{grid-template-columns:1fr 32%}
+.log{display:flex;flex-direction:column;min-height:310px;max-height:380px}
+.log .row{border-bottom:1px solid #ffffff24;padding-bottom:14px;margin-bottom:12px;flex-shrink:0}
+.log h2:before{content:">_";font:18px monospace;margin-right:12px;color:#fa3350}
+.log-scroll{flex:1;overflow-y:auto;user-select:text;padding-right:4px}
+.line{font:13.5px/1.85 Consolas,monospace;word-break:break-word}
+.line.green{color:#4ade80}
+.line.blue{color:#60a5fa}
+.line.purple{color:#c084fc}
+.line.yellow{color:#facc15}
+.line.red{color:#ff6b7f}
+.line.muted{color:#97979e}
+time{margin-right:14px;color:#97979e}
+.links-wrap{display:none;flex-direction:column;gap:8px;margin-bottom:12px;max-height:140px;overflow-y:auto}
+.links-wrap.visible{display:flex}
+.link-row{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#ffffff07;border:1px solid #ffffff24;border-radius:10px;padding:8px 12px;font-size:12.5px}
+.link-url{font-family:Consolas,monospace;color:#ff8fa0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.progress{aspect-ratio:1;gap:8%;background:radial-gradient(circle at center,#251015,transparent 68%),#101012}
+.dial{--deg:2deg;position:relative;display:grid;place-content:center;width:70%;aspect-ratio:1}
+.dial:before{content:"";position:absolute;inset:0;background:conic-gradient(#ff1238 var(--deg),transparent var(--deg)),repeating-conic-gradient(#54545b 0 1.6deg,transparent 1.6deg 5deg);mask:radial-gradient(closest-side,transparent 86%,black 87% 99%,transparent 100%)}
+strong{font-size:clamp(36px,4vw,56px);letter-spacing:-2px}
+.dial small{font-size:16px}
+.start-wrap{width:100%;display:flex;gap:8px}
+.start{flex:1;background:linear-gradient(110deg,#ff1635,#d90021);border:0;font-size:18px;padding:15px;box-shadow:0 6px 28px #d8002330}
+.start:hover:not(:disabled){filter:brightness(1.08);background:linear-gradient(110deg,#ff1635,#d90021)}
+.stop{padding:15px 16px;background:#ffffff0a;border:1px solid #ff456166;color:#ffb4be;display:none}
+.stop.visible{display:flex}
+.toast{position:fixed;bottom:18px;right:22px;background:#161013;border:1px solid #ff4561;color:#fff;padding:10px 16px;border-radius:10px;font-size:13px;opacity:0;transform:translateY(8px);transition:all .2s ease;pointer-events:none}
+.toast.show{opacity:1;transform:translateY(0)}
+::-webkit-scrollbar{width:7px}
+::-webkit-scrollbar-track{background:transparent}
+::-webkit-scrollbar-thumb{background:#ffffff24;border-radius:999px}
+@media(max-width:900px){.lower{grid-template-columns:1fr 285px}.line{font-size:12px}.progress{padding:16px}}
+@media(max-width:720px){section,.lower{grid-template-columns:1fr}.progress{width:min(100%,360px);justify-self:center}.log{min-height:220px}.brand{font-size:17px}.line time{display:block}article{padding:16px}}
 </style>
 </head>
 <body>
-  <aside class="sidebar">
-    <div class="brand">
-      <div class="brand-icon">
-        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#061209" stroke-width="2.4" stroke-linecap="round">
-          <path d="M4 9c5-2 11-1.5 16 1" />
-          <path d="M5.5 13c4-1.5 9-1 13 1" />
-          <path d="M7 17c3-1 6.5-.7 9.5.7" />
-        </svg>
-      </div>
-      <div>
-        <div class="brand-title">Spotify Suite</div>
-        <div class="brand-sub">Native Desktop App</div>
-      </div>
+<main>
+<header>
+  <div class="brand">
+    <svg width="52" height="52" viewBox="100 110 1070 1050" fill="#ff0924" aria-label="Scarlet wolf" role="img">
+      <path d="M114 740Q330 480 455 410Q390 400 305 452Q455 343 550 346L448 334Q520 309 570 307L579 330Q609 164 697 124Q704 218 805 284L862 272L845 265Q958 218 1124 208Q1000 232 949 289Q882 285 805 367Q750 364 677 427Q605 431 544 477L568 448Q486 470 432 533Q374 518 292 599Q222 625 114 740M602 385Q644 349 716 355L682 337L759 336L697 261L768 293Q708 259 678 194Q628 270 661 342Z" fill-rule="evenodd"/>
+      <path d="M140 1020Q205 894 279 808L270 802L419 687L368 705L568 575L522 583Q631 505 744 457L801 461L746 483Q841 471 862 525L844 542Q927 510 978 531L949 548L1024 539L956 503L943 462Q965 505 912 479Q832 427 752 438L815 400L853 405L834 390L859 384Q979 432 986 496Q1042 525 1122 547Q1159 556 1140 589Q1147 557 1064 555L1098 584L1099 601L1111 617L1131 600L1082 668L1091 634Q1047 652 1008 619Q937 574 767 649L827 602L739 622L760 606Q692 625 579 734L600 695L452 781L460 759Q259 893 140 1020M600 608L676 596L635 652L757 573Q668 550 600 608M869 474Q855 521 918 506Z" fill-rule="evenodd"/>
+      <path d="M316 1141L484 908L458 921L625 786L597 803L744 715L739 748Q919 581 1045 648Q1110 636 1044 738L1042 668L999 740L1009 661L992 653L970 679L964 651Q874 659 860 747Q900 856 991 855Q973 909 924 918Q957 864 816 858L859 845L732 823Q665 878 655 925L671 872Q606 919 605 1006L580 970Q446 957 316 1141M901 782L912 759L928 808L968 780L955 832L1002 799Q1000 903 901 782"/>
+    </svg>
+    Spotify Upgrader
+  </div>
+  <div class="nav">
+    <button id="tab-check" class="active" onclick="switchTab('check')">Check Cookies</button>
+    <button id="tab-upgrade" onclick="switchTab('upgrade')">Upgrade Family</button>
+    <button id="tab-linkgen" onclick="switchTab('linkgen')">Link Gen</button>
+    <button onclick="openResults()">Results Folder</button>
+    <button class="exit" onclick="exitApp()">Exit</button>
+  </div>
+</header>
+
+<div class="title-row">
+  <h1 id="pageTitle">Check Cookies</h1>
+  <label id="dryRunWrap" class="dry-toggle"><input id="dryRunChk" type="checkbox"> Dry Run (Test Only)</label>
+</div>
+
+<section>
+  <article id="inputCard" class="drop">
+    <div class="folder">↑</div>
+    <h2>Input cookies</h2>
+    <p id="inputPath">Select a cookies folder or .txt file</p>
+    <div class="actions">
+      <button onclick="selectInputFolder()">Select folder</button>
+      <button onclick="selectInputFile()">Select .txt file</button>
     </div>
+  </article>
+  <article id="outputCard" class="drop">
+    <div class="folder">↓</div>
+    <h2>Output folder</h2>
+    <p id="outputPath">Choose where to save results</p>
+    <button onclick="selectOutputFolder()">Select folder</button>
+  </article>
+</section>
 
-    <div class="nav-label">Workspace</div>
-    <div class="nav-item active" data-tab="check" onclick="switchTab('check')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-      Check Cookies
+<section class="lower">
+  <article class="log">
+    <div class="row">
+      <h2>Activity log</h2>
+      <button onclick="clearLog()">Clear log</button>
     </div>
-    <div class="nav-item" data-tab="upgrade" onclick="switchTab('upgrade')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
-      Upgrade Family
+    <div id="linksWrap" class="links-wrap"></div>
+    <div id="logBox" class="log-scroll">
+      <div class="line"><time>[--:--:--]</time>Application ready</div>
+      <div class="line muted"><time>[--:--:--]</time>Select input cookies and output folder to begin</div>
     </div>
-    <div class="nav-item" data-tab="linkgen" onclick="switchTab('linkgen')">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
-      Link Generator
+  </article>
+  <article class="progress">
+    <div id="dial" class="dial">
+      <strong id="dialPct">0%</strong>
+      <small id="dialStatus">Idle</small>
     </div>
-
-    <div class="sidebar-footer">
-      <button class="btn-ghost" onclick="openResults()">Open Results Folder</button>
-      <button class="btn-ghost btn-exit" onclick="exitApp()">Exit App</button>
+    <div class="start-wrap">
+      <button id="btnRun" class="start" onclick="runActiveTab()">▶　Start Scan</button>
+      <button id="btnStop" class="stop" onclick="stopRun()">Stop</button>
     </div>
-  </aside>
+  </article>
+</section>
+</main>
+<div id="toast" class="toast">Copied</div>
+<script>
+  let activeTab = "check";
+  let isRunning = false;
 
-  <main class="main">
-    <!-- Step 1 & Step 2 Pickers -->
-    <section class="pickers">
-      <div class="card">
-        <div class="card-head">
-          <div class="card-title"><span class="step-pill">STEP 1</span> Input Cookies</div>
-          <div class="btn-group">
-            <button class="btn-sm" onclick="selectInputFolder()">Select Folder</button>
-            <button class="btn-sm" onclick="selectInputFile()">Select .txt File</button>
-          </div>
-        </div>
-        <div id="inputPath" class="path-box">No cookies folder or .txt file selected</div>
-      </div>
+  function nowTime() {
+    const d = new Date();
+    return "[" + d.toTimeString().slice(0, 8) + "]";
+  }
 
-      <div class="card">
-        <div class="card-head">
-          <div class="card-title"><span class="step-pill">STEP 2</span> Output Folder</div>
-          <div class="btn-group">
-            <button class="btn-sm" onclick="selectOutputFolder()">Select Output Folder</button>
-          </div>
-        </div>
-        <div id="outputPath" class="path-box">No output folder selected (creates results/ inside)</div>
-      </div>
-    </section>
+  function switchTab(tab) {
+    activeTab = tab;
+    ["check", "upgrade", "linkgen"].forEach(t => {
+      document.getElementById("tab-" + t).classList.toggle("active", t === tab);
+    });
+    const title = document.getElementById("pageTitle");
+    const btn = document.getElementById("btnRun");
+    const dryWrap = document.getElementById("dryRunWrap");
+    const linksWrap = document.getElementById("linksWrap");
+    dryWrap.style.display = tab === "upgrade" ? "flex" : "none";
+    linksWrap.classList.toggle("visible", tab === "linkgen" && linksWrap.children.length > 0);
 
-    <!-- Live Metrics -->
-    <section class="stats">
-      <div class="stat-card">
-        <div class="stat-label"><span class="dot" style="background:#f3f5f8"></span>Total</div>
-        <div id="stat-TOTAL" class="stat-val">0</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label"><span class="dot" style="background:#1ed760"></span>Manager</div>
-        <div id="stat-MANAGER" class="stat-val" style="color:#1ed760">0</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label"><span class="dot" style="background:#3b82f6"></span>Invited</div>
-        <div id="stat-INVITED" class="stat-val" style="color:#60a5fa">0</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label"><span class="dot" style="background:#a855f7"></span>Individual</div>
-        <div id="stat-INDIVIDUAL" class="stat-val" style="color:#c084fc">0</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label"><span class="dot" style="background:#facc15"></span>Student</div>
-        <div id="stat-STUDENT" class="stat-val" style="color:#facc15">0</div>
-      </div>
-      <div class="stat-card">
-        <div class="stat-label"><span class="dot" style="background:#ef4444"></span>Expired / Free</div>
-        <div id="stat-EXPIRED" class="stat-val" style="color:#f87171">0</div>
-      </div>
-    </section>
-
-    <!-- Action Bar -->
-    <section class="card action-bar">
-      <div class="action-left">
-        <button id="btnRun" class="btn-primary" onclick="runActiveTab()">▶ Start Cookie Check</button>
-        <button id="btnStop" class="btn-stop" onclick="stopRun()" disabled>Stop</button>
-        <label id="dryRunWrap" class="toggle-wrap" style="display:none;">
-          <input id="dryRunChk" type="checkbox" />
-          Dry Run
-        </label>
-      </div>
-      <div class="progress-wrap">
-        <div class="progress-meta">
-          <span id="statusText">Ready — select input cookies and output folder first.</span>
-          <span id="progressPct">0%</span>
-        </div>
-        <div class="progress-track">
-          <div id="progressFill" class="progress-fill"></div>
-        </div>
-      </div>
-    </section>
-
-    <!-- Results & Activity Log -->
-    <section class="card workspace-card">
-      <div class="card-head">
-        <div class="card-title" id="panelTitle">Activity Log</div>
-        <button class="btn-sm" onclick="clearLog()">Clear Log</button>
-      </div>
-      <div id="linksGrid" class="links-grid"></div>
-      <div id="logBox" class="log-box"></div>
-    </section>
-  </main>
-
-  <div id="toast" class="toast">Copied to clipboard</div>
-
-  <script>
-    let activeTab = "check";
-    let isRunning = false;
-
-    function switchTab(tab) {
-      activeTab = tab;
-      document.querySelectorAll(".nav-item").forEach(el => {
-        el.classList.toggle("active", el.dataset.tab === tab);
-      });
-      const btn = document.getElementById("btnRun");
-      const dryWrap = document.getElementById("dryRunWrap");
-      const linksGrid = document.getElementById("linksGrid");
-      btn.classList.remove("purple", "blue");
-      dryWrap.style.display = "none";
-      linksGrid.classList.toggle("visible", tab === "linkgen" && linksGrid.children.length > 0);
-
-      if (tab === "check") {
-        btn.textContent = "▶ Start Cookie Check";
-      } else if (tab === "upgrade") {
-        btn.textContent = "⚡ Start Family Upgrade";
-        btn.classList.add("purple");
-        dryWrap.style.display = "flex";
-      } else if (tab === "linkgen") {
-        btn.textContent = "🔗 Generate Invite Links";
-        btn.classList.add("blue");
-      }
+    if (tab === "check") {
+      title.textContent = "Check Cookies";
+      btn.textContent = "▶　Start Scan";
+    } else if (tab === "upgrade") {
+      title.textContent = "Upgrade Family";
+      btn.textContent = "⚡　Start Upgrade";
+    } else {
+      title.textContent = "Link Generator";
+      btn.textContent = "🔗　Generate Links";
     }
+  }
 
-    function showToast(msg) {
-      const t = document.getElementById("toast");
-      t.textContent = msg;
-      t.classList.add("show");
-      setTimeout(() => t.classList.remove("show"), 2000);
+  function showToast(msg) {
+    const t = document.getElementById("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    setTimeout(() => t.classList.remove("show"), 2200);
+  }
+
+  async function selectInputFolder() {
+    const res = await window.pywebview.api.select_input_folder();
+    if (res && res.path) {
+      const p = document.getElementById("inputPath");
+      p.textContent = res.path;
+      p.classList.add("selected");
+      document.getElementById("inputCard").classList.add("ready");
     }
+  }
 
-    async function selectInputFolder() {
-      const res = await window.pywebview.api.select_input_folder();
-      if (res && res.path) {
-        const box = document.getElementById("inputPath");
-        box.textContent = "[FOLDER] " + res.path;
-        box.classList.add("selected");
-      }
+  async function selectInputFile() {
+    const res = await window.pywebview.api.select_input_file();
+    if (res && res.path) {
+      const p = document.getElementById("inputPath");
+      p.textContent = res.path;
+      p.classList.add("selected");
+      document.getElementById("inputCard").classList.add("ready");
     }
+  }
 
-    async function selectInputFile() {
-      const res = await window.pywebview.api.select_input_file();
-      if (res && res.path) {
-        const box = document.getElementById("inputPath");
-        box.textContent = "[FILE] " + res.path;
-        box.classList.add("selected");
-      }
+  async function selectOutputFolder() {
+    const res = await window.pywebview.api.select_output_folder();
+    if (res && res.path) {
+      const p = document.getElementById("outputPath");
+      p.textContent = res.path;
+      p.classList.add("selected");
+      document.getElementById("outputCard").classList.add("ready");
     }
+  }
 
-    async function selectOutputFolder() {
-      const res = await window.pywebview.api.select_output_folder();
-      if (res && res.path) {
-        const box = document.getElementById("outputPath");
-        box.textContent = "[RESULTS] " + res.path;
-        box.classList.add("selected-blue");
-      }
+  async function runActiveTab() {
+    if (isRunning) return;
+    if (activeTab === "check") {
+      await window.pywebview.api.start_check();
+    } else if (activeTab === "upgrade") {
+      await window.pywebview.api.start_upgrade(document.getElementById("dryRunChk").checked);
+    } else {
+      await window.pywebview.api.start_link_gen();
     }
+  }
 
-    async function runActiveTab() {
-      if (isRunning) return;
-      if (activeTab === "check") {
-        await window.pywebview.api.start_check();
-      } else if (activeTab === "upgrade") {
-        const dryRun = document.getElementById("dryRunChk").checked;
-        await window.pywebview.api.start_upgrade(dryRun);
-      } else if (activeTab === "linkgen") {
-        await window.pywebview.api.start_link_gen();
-      }
-    }
+  async function stopRun() { await window.pywebview.api.stop_current(); }
+  async function openResults() { await window.pywebview.api.open_results_dir(); }
+  async function exitApp() { await window.pywebview.api.exit_app(); }
+  function clearLog() { document.getElementById("logBox").innerHTML = ""; }
 
-    async function stopRun() {
-      await window.pywebview.api.stop_current();
-    }
+  window.uiAppendLog = function(msg, tone) {
+    const box = document.getElementById("logBox");
+    const div = document.createElement("div");
+    div.className = "line " + (tone || "");
+    const tm = document.createElement("time");
+    tm.textContent = nowTime();
+    div.appendChild(tm);
+    div.appendChild(document.createTextNode(msg));
+    box.appendChild(div);
+    box.scrollTop = box.scrollHeight;
+  };
 
-    async function openResults() {
-      await window.pywebview.api.open_results_dir();
-    }
+  window.uiSetStat = function() {};
+  window.uiResetStats = function() { window.uiSetProgress(0, 100, "Starting..."); };
 
-    async function exitApp() {
-      await window.pywebview.api.exit_app();
-    }
+  window.uiSetProgress = function(done, total, status) {
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    const deg = Math.max(2, Math.round((pct / 100) * 360));
+    document.getElementById("dial").style.setProperty("--deg", deg + "deg");
+    document.getElementById("dialPct").textContent = pct + "%";
+    if (status) document.getElementById("dialStatus").textContent = status;
+  };
 
-    function clearLog() {
-      document.getElementById("logBox").innerHTML = "";
-    }
+  window.uiSetRunning = function(running, status) {
+    isRunning = running;
+    document.getElementById("btnRun").disabled = running;
+    document.getElementById("btnStop").classList.toggle("visible", running);
+    if (status) document.getElementById("dialStatus").textContent = status;
+  };
 
-    // Called from Python backend
-    window.uiAppendLog = function(msg, tone) {
-      const box = document.getElementById("logBox");
-      const div = document.createElement("div");
-      div.className = "log-line " + (tone ? "log-" + tone : "");
-      div.textContent = msg;
-      box.appendChild(div);
-      box.scrollTop = box.scrollHeight;
+  window.uiClearLinks = function() {
+    const w = document.getElementById("linksWrap");
+    w.innerHTML = "";
+    w.classList.remove("visible");
+  };
+
+  window.uiAddLinkCard = function(email, slotsText, link) {
+    const w = document.getElementById("linksWrap");
+    w.classList.add("visible");
+    const row = document.createElement("div");
+    row.className = "link-row";
+    const left = document.createElement("div");
+    left.style.minWidth = "0";
+    const title = document.createElement("div");
+    title.textContent = email + " • " + slotsText;
+    const url = document.createElement("div");
+    url.className = "link-url";
+    url.textContent = link;
+    left.appendChild(title);
+    left.appendChild(url);
+    const btn = document.createElement("button");
+    btn.textContent = "Copy";
+    btn.onclick = () => {
+      navigator.clipboard.writeText(link);
+      showToast("Invite link copied!");
     };
+    row.appendChild(left);
+    row.appendChild(btn);
+    w.appendChild(row);
+  };
 
-    window.uiSetStat = function(key, val) {
-      const el = document.getElementById("stat-" + key);
-      if (el) el.textContent = String(val);
-    };
-
-    window.uiResetStats = function() {
-      ["TOTAL", "MANAGER", "INVITED", "INDIVIDUAL", "STUDENT", "EXPIRED"].forEach(k => {
-        const el = document.getElementById("stat-" + k);
-        if (el) el.textContent = "0";
-      });
-      window.uiSetProgress(0, 100, "Starting...");
-    };
-
-    window.uiSetProgress = function(done, total, status) {
-      const pct = total ? Math.round((done / total) * 100) : 0;
-      document.getElementById("progressFill").style.width = pct + "%";
-      document.getElementById("progressPct").textContent = pct + "%";
-      if (status) document.getElementById("statusText").textContent = status;
-    };
-
-    window.uiSetRunning = function(running, status) {
-      isRunning = running;
-      document.getElementById("btnRun").disabled = running;
-      document.getElementById("btnStop").disabled = !running;
-      if (status) document.getElementById("statusText").textContent = status;
-    };
-
-    window.uiClearLinks = function() {
-      const grid = document.getElementById("linksGrid");
-      grid.innerHTML = "";
-      grid.classList.remove("visible");
-    };
-
-    window.uiAddLinkCard = function(email, slotsText, link) {
-      const grid = document.getElementById("linksGrid");
-      grid.classList.add("visible");
-      const card = document.createElement("div");
-      card.className = "link-item";
-
-      const info = document.createElement("div");
-      const em = document.createElement("div");
-      em.className = "link-email";
-      em.textContent = email + " • " + slotsText;
-      const url = document.createElement("div");
-      url.className = "link-url";
-      url.textContent = link;
-      info.appendChild(em);
-      info.appendChild(url);
-
-      const copyBtn = document.createElement("button");
-      copyBtn.className = "btn-sm";
-      copyBtn.textContent = "Copy Link";
-      copyBtn.onclick = () => {
-        navigator.clipboard.writeText(link);
-        showToast("Invite link copied!");
-      };
-
-      card.appendChild(info);
-      card.appendChild(copyBtn);
-      grid.appendChild(card);
-    };
-
-    window.uiAlert = function(msg) {
-      showToast(msg);
-    };
-  </script>
+  window.uiAlert = function(msg) { showToast(msg); };
+</script>
 </body>
 </html>
