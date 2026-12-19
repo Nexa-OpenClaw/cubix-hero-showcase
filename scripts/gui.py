@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
-"""Custom Spotify-themed Tkinter GUI for Spotify-Tools."""
+"""Modern Edge WebView2 desktop GUI (pywebview) for Spotify-Tools."""
 
 import json
 import os
-import queue
 import subprocess
 import sys
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
-import tkinter as tk
-from tkinter import filedialog, messagebox, scrolledtext, ttk
+import webview
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
@@ -30,348 +28,100 @@ from upgrade import (  # noqa: E402
     resolve_individuals_file,
 )
 
-# Palette
-BG_DARK = "#121212"
-BG_CARD = "#181818"
-BG_INPUT = "#222222"
-BORDER = "#2A2A2A"
-SPOTIFY_GREEN = "#1DB954"
-SPOTIFY_GREEN_HOVER = "#1ED760"
-TEXT_PRIMARY = "#FFFFFF"
-TEXT_MUTED = "#B3B3B3"
-ACCENT_BLUE = "#3B82F6"
-ACCENT_PURPLE = "#A855F7"
-ACCENT_YELLOW = "#FACC15"
-ACCENT_RED = "#EF4444"
+
+def _resolve_ui_html() -> str:
+    """Finds ui.html whether running from source or Nuitka onefile."""
+    candidates = [
+        os.path.join(_HERE, "ui.html"),
+        os.path.join(os.path.dirname(_HERE), "scripts", "ui.html"),
+    ]
+    if getattr(sys, "frozen", False):
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        candidates.append(os.path.join(exe_dir, "scripts", "ui.html"))
+        candidates.append(os.path.join(exe_dir, "ui.html"))
+    for path in candidates:
+        if os.path.isfile(path):
+            return path
+    raise FileNotFoundError("Could not locate ui.html")
 
 
-class SpotifyToolsApp:
-    """Main Tkinter desktop application for Spotify-Tools."""
+class SpotifyWebAPI:
+    """Python backend exposed to the WebView2 UI via window.pywebview.api."""
 
-    def __init__(self, root: tk.Tk):
-        self.root = root
-        self.root.title("Spotify Multi-Tool Suite")
-        self.root.geometry("920x660")
-        self.root.minsize(820, 580)
-        self.root.configure(bg=BG_DARK)
-
-        self.ui_queue: queue.Queue = queue.Queue()
-        self.is_running = False
-        self.stop_event = threading.Event()
+    def __init__(self):
+        self.window: webview.Window | None = None
         self.selected_source_path = ""
         self.selected_source_type = ""  # "folder" or "file"
         self.selected_output_dir = ""
-        self.dry_run_var = tk.BooleanVar(value=False)
+        self.is_running = False
+        self.stop_event = threading.Event()
 
-        self.stat_vars = {
-            "TOTAL": tk.StringVar(value="0"),
-            "MANAGER": tk.StringVar(value="0"),
-            "INVITED": tk.StringVar(value="0"),
-            "INDIVIDUAL": tk.StringVar(value="0"),
-            "STUDENT": tk.StringVar(value="0"),
-            "FREE": tk.StringVar(value="0"),
-            "EXPIRED": tk.StringVar(value="0"),
-        }
-        self.source_label_var = tk.StringVar(value="No cookies folder or file selected")
-        self.output_label_var = tk.StringVar(value="No output folder selected (creates 'results/' inside)")
-        self.status_var = tk.StringVar(value="Ready — 1) Select input folder/file, 2) Select output folder, then run.")
+    def _eval(self, js_call: str):
+        if self.window:
+            try:
+                self.window.evaluate_js(js_call)
+            except Exception:
+                pass
 
-        self._configure_styles()
-        self._build_ui()
-        self.root.protocol("WM_DELETE_WINDOW", self._on_exit)
-        self.root.after(80, self._poll_queue)
+    def _log(self, msg: str, tone: str = ""):
+        self._eval(f"window.uiAppendLog({json.dumps(msg)}, {json.dumps(tone)})")
 
-    def _configure_styles(self):
-        style = ttk.Style()
-        try:
-            style.theme_use("clam")
-        except Exception:
-            pass
-        style.configure(
-            "Spotify.Horizontal.TProgressbar",
-            troughcolor=BG_INPUT,
-            background=SPOTIFY_GREEN,
-            bordercolor=BG_INPUT,
-            lightcolor=SPOTIFY_GREEN,
-            darkcolor=SPOTIFY_GREEN,
-            thickness=10,
-        )
+    def _set_stat(self, key: str, val: int):
+        self._eval(f"window.uiSetStat({json.dumps(key)}, {int(val)})")
 
-    def _build_ui(self):
-        # Header
-        header = tk.Frame(self.root, bg=BG_DARK, padx=20, pady=14)
-        header.pack(fill="x")
+    def _set_progress(self, done: int, total: int, status: str = ""):
+        self._eval(f"window.uiSetProgress({int(done)}, {int(total)}, {json.dumps(status)})")
 
-        title_lbl = tk.Label(
-            header,
-            text="SPOTIFY MULTI-TOOL",
-            font=("Segoe UI", 18, "bold"),
-            fg=SPOTIFY_GREEN_HOVER,
-            bg=BG_DARK,
-        )
-        title_lbl.pack(side="left")
+    def _set_running(self, running: bool, status: str = ""):
+        self.is_running = running
+        self._eval(f"window.uiSetRunning({json.dumps(running)}, {json.dumps(status)})")
 
-        subtitle_lbl = tk.Label(
-            header,
-            text="  /check  •  /upgrade  •  /link-gen",
-            font=("Segoe UI", 10),
-            fg=TEXT_MUTED,
-            bg=BG_DARK,
-        )
-        subtitle_lbl.pack(side="left", pady=(6, 0))
+    def _alert(self, msg: str):
+        self._eval(f"window.uiAlert({json.dumps(msg)})")
 
-        exit_btn = tk.Button(
-            header,
-            text="Exit",
-            command=self._on_exit,
-            bg=BG_INPUT,
-            fg=TEXT_PRIMARY,
-            activebackground="#333333",
-            activeforeground=TEXT_PRIMARY,
-            relief="flat",
-            padx=14,
-            pady=5,
-            cursor="hand2",
-            font=("Segoe UI", 9, "bold"),
-        )
-        exit_btn.pack(side="right")
-
-        # Source Picker Card
-        src_card = tk.Frame(self.root, bg=BG_CARD, highlightbackground=BORDER, highlightthickness=1, padx=16, pady=12)
-        src_card.pack(fill="x", padx=20, pady=(0, 10))
-
-        src_top = tk.Frame(src_card, bg=BG_CARD)
-        src_top.pack(fill="x")
-
-        tk.Label(
-            src_top,
-            text="1. Select Input Cookies (Folder or .txt File)",
-            font=("Segoe UI", 10, "bold"),
-            fg=TEXT_PRIMARY,
-            bg=BG_CARD,
-        ).pack(side="left")
-
-        btn_frame = tk.Frame(src_top, bg=BG_CARD)
-        btn_frame.pack(side="right")
-
-        self._make_button(btn_frame, "Select Folder", self._select_folder, bg="#2A2A2A").pack(side="left", padx=(0, 8))
-        self._make_button(btn_frame, "Select File (.txt)", self._select_file, bg="#2A2A2A").pack(side="left")
-
-        src_path_box = tk.Label(
-            src_card,
-            textvariable=self.source_label_var,
-            font=("Consolas", 9),
-            fg=SPOTIFY_GREEN_HOVER,
-            bg=BG_INPUT,
-            anchor="w",
-            padx=10,
-            pady=7,
-        )
-        src_path_box.pack(fill="x", pady=(8, 0))
-
-        # Output Folder Picker Card
-        out_card = tk.Frame(self.root, bg=BG_CARD, highlightbackground=BORDER, highlightthickness=1, padx=16, pady=12)
-        out_card.pack(fill="x", padx=20, pady=(0, 10))
-
-        out_top = tk.Frame(out_card, bg=BG_CARD)
-        out_top.pack(fill="x")
-
-        tk.Label(
-            out_top,
-            text="2. Select Output Folder (creates 'results/' inside)",
-            font=("Segoe UI", 10, "bold"),
-            fg=TEXT_PRIMARY,
-            bg=BG_CARD,
-        ).pack(side="left")
-
-        self._make_button(out_top, "Select Output Folder", self._select_output_folder, bg="#2A2A2A").pack(side="right")
-
-        out_path_box = tk.Label(
-            out_card,
-            textvariable=self.output_label_var,
-            font=("Consolas", 9),
-            fg=ACCENT_BLUE,
-            bg=BG_INPUT,
-            anchor="w",
-            padx=10,
-            pady=7,
-        )
-        out_path_box.pack(fill="x", pady=(8, 0))
-
-        # Action Bar
-        action_card = tk.Frame(self.root, bg=BG_CARD, highlightbackground=BORDER, highlightthickness=1, padx=16, pady=12)
-        action_card.pack(fill="x", padx=20, pady=(0, 10))
-
-        tk.Label(
-            action_card,
-            text="3. Run Action",
-            font=("Segoe UI", 10, "bold"),
-            fg=TEXT_PRIMARY,
-            bg=BG_CARD,
-        ).pack(anchor="w", pady=(0, 8))
-
-        controls = tk.Frame(action_card, bg=BG_CARD)
-        controls.pack(fill="x")
-
-        self.btn_check = self._make_button(
-            controls, "▶  Check Cookies (/check)", self._start_check, bg=SPOTIFY_GREEN, fg="#000000", bold=True
-        )
-        self.btn_check.pack(side="left", padx=(0, 8))
-
-        self.btn_upgrade = self._make_button(
-            controls, "⚡  Upgrade Family (/upgrade)", self._start_upgrade, bg=ACCENT_PURPLE, fg=TEXT_PRIMARY, bold=True
-        )
-        self.btn_upgrade.pack(side="left", padx=(0, 8))
-
-        self.btn_links = self._make_button(
-            controls, "🔗  Generate Links (/link-gen)", self._start_link_gen, bg=ACCENT_BLUE, fg=TEXT_PRIMARY, bold=True
-        )
-        self.btn_links.pack(side="left", padx=(0, 12))
-
-        dry_chk = tk.Checkbutton(
-            controls,
-            text="Dry Run (Upgrade)",
-            variable=self.dry_run_var,
-            bg=BG_CARD,
-            fg=TEXT_MUTED,
-            selectcolor=BG_INPUT,
-            activebackground=BG_CARD,
-            activeforeground=TEXT_PRIMARY,
-            font=("Segoe UI", 9),
-        )
-        dry_chk.pack(side="left")
-
-        self.btn_open_results = self._make_button(controls, "Open Results", self._open_results_dir, bg="#2A2A2A")
-        self.btn_open_results.pack(side="right")
-
-        self.btn_stop = self._make_button(controls, "Stop", self._stop_current, bg=ACCENT_RED, fg=TEXT_PRIMARY)
-        self.btn_stop.pack(side="right", padx=(0, 8))
-        self.btn_stop.configure(state="disabled")
-
-        # Stats Row
-        stats_frame = tk.Frame(self.root, bg=BG_DARK)
-        stats_frame.pack(fill="x", padx=20, pady=(0, 10))
-
-        stat_defs = [
-            ("TOTAL", "Total", TEXT_PRIMARY),
-            ("MANAGER", "Manager", SPOTIFY_GREEN_HOVER),
-            ("INVITED", "Invited", ACCENT_BLUE),
-            ("INDIVIDUAL", "Individual", ACCENT_PURPLE),
-            ("STUDENT", "Student", ACCENT_YELLOW),
-            ("FREE", "Free", TEXT_MUTED),
-            ("EXPIRED", "Expired", ACCENT_RED),
-        ]
-        for idx, (key, title, color) in enumerate(stat_defs):
-            box = tk.Frame(stats_frame, bg=BG_CARD, highlightbackground=BORDER, highlightthickness=1, padx=8, pady=8)
-            box.grid(row=0, column=idx, sticky="nsew", padx=(0 if idx == 0 else 6, 0))
-            stats_frame.columnconfigure(idx, weight=1)
-            tk.Label(box, text=title, font=("Segoe UI", 8), fg=TEXT_MUTED, bg=BG_CARD).pack()
-            tk.Label(box, textvariable=self.stat_vars[key], font=("Segoe UI", 14, "bold"), fg=color, bg=BG_CARD).pack()
-
-        # Progress & Status
-        prog_frame = tk.Frame(self.root, bg=BG_DARK, padx=20)
-        prog_frame.pack(fill="x", pady=(0, 8))
-
-        self.progress = ttk.Progressbar(
-            prog_frame, style="Spotify.Horizontal.TProgressbar", mode="determinate", maximum=100
-        )
-        self.progress.pack(fill="x")
-
-        tk.Label(
-            prog_frame,
-            textvariable=self.status_var,
-            font=("Segoe UI", 9),
-            fg=TEXT_MUTED,
-            bg=BG_DARK,
-            anchor="w",
-        ).pack(fill="x", pady=(4, 0))
-
-        # Log Output
-        log_card = tk.Frame(self.root, bg=BG_CARD, highlightbackground=BORDER, highlightthickness=1, padx=10, pady=10)
-        log_card.pack(fill="both", expand=True, padx=20, pady=(0, 16))
-
-        log_hdr = tk.Frame(log_card, bg=BG_CARD)
-        log_hdr.pack(fill="x", pady=(0, 6))
-        tk.Label(log_hdr, text="Activity Log", font=("Segoe UI", 9, "bold"), fg=TEXT_MUTED, bg=BG_CARD).pack(side="left")
-        self._make_button(log_hdr, "Clear Log", self._clear_log, bg="#2A2A2A").pack(side="right")
-
-        self.log_text = scrolledtext.ScrolledText(
-            log_card,
-            bg="#0D0D0D",
-            fg=TEXT_PRIMARY,
-            insertbackground=TEXT_PRIMARY,
-            font=("Consolas", 9),
-            relief="flat",
-            state="disabled",
-            wrap="word",
-        )
-        self.log_text.pack(fill="both", expand=True)
-        self.log_text.tag_config("green", foreground=SPOTIFY_GREEN_HOVER)
-        self.log_text.tag_config("red", foreground=ACCENT_RED)
-        self.log_text.tag_config("yellow", foreground=ACCENT_YELLOW)
-        self.log_text.tag_config("blue", foreground=ACCENT_BLUE)
-        self.log_text.tag_config("purple", foreground=ACCENT_PURPLE)
-        self.log_text.tag_config("muted", foreground=TEXT_MUTED)
-
-    def _make_button(self, parent, text, command, bg="#2A2A2A", fg=TEXT_PRIMARY, bold=False):
-        font = ("Segoe UI", 9, "bold" if bold else "normal")
-        return tk.Button(
-            parent,
-            text=text,
-            command=command,
-            bg=bg,
-            fg=fg,
-            activebackground=SPOTIFY_GREEN_HOVER if bg == SPOTIFY_GREEN else "#383838",
-            activeforeground=fg,
-            relief="flat",
-            padx=12,
-            pady=6,
-            cursor="hand2",
-            font=font,
-        )
-
-    def _select_folder(self):
-        if self.is_running:
-            return
-        folder = filedialog.askdirectory(title="Select Cookies Folder")
-        if not folder:
-            return
+    def select_input_folder(self):
+        if self.is_running or not self.window:
+            return {"path": ""}
+        res = self.window.create_file_dialog(webview.FOLDER_DIALOG)
+        if not res:
+            return {"path": ""}
+        folder = res[0]
         self.selected_source_path = folder
         self.selected_source_type = "folder"
-        self.source_label_var.set(f"[FOLDER] {folder}")
-        self._log(f"Selected cookies folder: {folder}", "green")
-        self.status_var.set("Input folder selected. Select output folder (Step 2) or run.")
+        self._log(f"Selected input folder: {folder}", "green")
+        return {"path": folder}
 
-    def _select_file(self):
-        if self.is_running:
-            return
-        fpath = filedialog.askopenfilename(
-            title="Select Cookies File (.txt)",
-            filetypes=[("Text files", "*.txt"), ("All files", "*.*")],
+    def select_input_file(self):
+        if self.is_running or not self.window:
+            return {"path": ""}
+        res = self.window.create_file_dialog(
+            webview.OPEN_DIALOG,
+            allow_multiple=False,
+            file_types=("Text files (*.txt)", "All files (*.*)"),
         )
-        if not fpath:
-            return
+        if not res:
+            return {"path": ""}
+        fpath = res[0]
         self.selected_source_path = fpath
         self.selected_source_type = "file"
-        self.source_label_var.set(f"[FILE] {fpath}")
-        self._log(f"Selected cookies file: {fpath}", "green")
-        self.status_var.set("Input file selected. Select output folder (Step 2) or run.")
+        self._log(f"Selected input file: {fpath}", "green")
+        return {"path": fpath}
 
-    def _select_output_folder(self):
-        if self.is_running:
-            return
-        folder = filedialog.askdirectory(title="Select Output Folder (where 'results/' will be saved)")
-        if not folder:
-            return
+    def select_output_folder(self):
+        if self.is_running or not self.window:
+            return {"path": ""}
+        res = self.window.create_file_dialog(webview.FOLDER_DIALOG)
+        if not res:
+            return {"path": ""}
+        folder = res[0]
         self.selected_output_dir = folder
-        results_path = os.path.join(folder, "results")
-        self.output_label_var.set(f"[OUTPUT] {results_path}")
-        self._log(f"Selected output folder: {results_path}", "blue")
-        self.status_var.set("Output folder selected. Ready to run!")
+        results_dir = os.path.join(folder, "results")
+        self._log(f"Selected output folder: {results_dir}", "blue")
+        return {"path": results_dir}
 
     def _get_results_dir(self) -> str | None:
         if not self.selected_output_dir:
-            messagebox.showwarning("No Output Folder", "Please select an output folder first (Step 2).")
+            self._alert("Select an Output Folder first (Step 2)")
             return None
         results_dir = os.path.join(self.selected_output_dir, "results")
         os.makedirs(results_dir, exist_ok=True)
@@ -379,40 +129,21 @@ class SpotifyToolsApp:
 
     def _resolve_cookie_files(self) -> list[str] | None:
         if not self.selected_source_path:
-            messagebox.showwarning("No Cookies Selected", "Please select an input cookies folder or .txt file first (Step 1).")
+            self._alert("Select an Input Folder or .txt file first (Step 1)")
             return None
         if self.selected_source_type == "file":
             if not os.path.isfile(self.selected_source_path):
-                messagebox.showerror("File Missing", "The selected cookies file no longer exists.")
+                self._alert("Selected cookies file no longer exists")
                 return None
             return [self.selected_source_path]
         if self.selected_source_type == "folder":
             if not os.path.isdir(self.selected_source_path):
-                messagebox.showerror("Folder Missing", "The selected cookies folder no longer exists.")
+                self._alert("Selected cookies folder no longer exists")
                 return None
             return find_cookie_files(self.selected_source_path, results_dir_name="__none__")
         return None
 
-    def _set_running(self, running: bool, status_msg: str = ""):
-        self.is_running = running
-        state = "disabled" if running else "normal"
-        self.btn_check.configure(state=state)
-        self.btn_upgrade.configure(state=state)
-        self.btn_links.configure(state=state)
-        self.btn_stop.configure(state="normal" if running else "disabled")
-        if status_msg:
-            self.status_var.set(status_msg)
-
-    def _stop_current(self):
-        self.stop_event.set()
-        self._log("Stopping after in-flight requests finish...", "yellow")
-
-    def _clear_log(self):
-        self.log_text.configure(state="normal")
-        self.log_text.delete("1.0", "end")
-        self.log_text.configure(state="disabled")
-
-    def _open_results_dir(self):
+    def open_results_dir(self):
         results_dir = self._get_results_dir()
         if not results_dir:
             return
@@ -424,75 +155,40 @@ class SpotifyToolsApp:
             else:
                 subprocess.Popen(["xdg-open", results_dir])
         except Exception as e:
-            messagebox.showerror("Open Results", str(e))
+            self._alert(str(e))
 
-    def _emit(self, kind: str, *args):
-        self.ui_queue.put((kind, args))
+    def stop_current(self):
+        self.stop_event.set()
+        self._log("Stopping after in-flight requests finish...", "yellow")
 
-    def _log(self, msg: str, tag: str = ""):
-        self.log_text.configure(state="normal")
-        if tag:
-            self.log_text.insert("end", msg + "\n", tag)
-        else:
-            self.log_text.insert("end", msg + "\n")
-        self.log_text.see("end")
-        self.log_text.configure(state="disabled")
+    def exit_app(self):
+        self.stop_event.set()
+        if self.window:
+            self.window.destroy()
 
-    def _poll_queue(self):
-        try:
-            while True:
-                kind, args = self.ui_queue.get_nowait()
-                if kind == "log":
-                    self._log(args[0], args[1] if len(args) > 1 else "")
-                elif kind == "stat":
-                    key, val = args
-                    if key in self.stat_vars:
-                        self.stat_vars[key].set(str(val))
-                elif kind == "progress":
-                    done, total = args
-                    pct = int((done / total) * 100) if total else 0
-                    self.progress["value"] = pct
-                    self.status_var.set(f"Processing {done}/{total} ({pct}%)...")
-                elif kind == "done":
-                    self._set_running(False, args[0])
-                elif kind == "error":
-                    messagebox.showerror("Error", args[0])
-                    self._set_running(False, "Failed.")
-        except queue.Empty:
-            pass
-        self.root.after(80, self._poll_queue)
-
-    def _reset_stats(self):
-        for var in self.stat_vars.values():
-            var.set("0")
-        self.progress["value"] = 0
-
-    def _start_check(self):
+    def start_check(self):
         if self.is_running:
             return
         if not self.selected_source_path:
-            messagebox.showwarning("Select Cookies First", "Please select an input cookies folder or .txt file first (Step 1).")
+            self._alert("Select an Input Folder or .txt file first (Step 1)")
             return
         results_dir = self._get_results_dir()
         if not results_dir:
             return
         self.stop_event.clear()
-        self._reset_stats()
+        self._eval("window.uiResetStats()")
         self._set_running(True, "Preparing cookie files...")
         threading.Thread(target=self._worker_check, args=(results_dir,), daemon=True).start()
 
     def _worker_check(self, results_dir: str):
         try:
             cookie_files = self._resolve_cookie_files()
-            if cookie_files is None:
-                self._emit("done", "Ready.")
-                return
             if not cookie_files:
-                self._emit("log", "[!] No cookie .txt files found in the selected source.", "red")
-                self._emit("done", "No cookie .txt files found.")
+                self._log("[!] No cookie .txt files found in selected source.", "red")
+                self._set_running(False, "No cookie .txt files found.")
                 return
 
-            self._emit("log", f"[*] Found {len(cookie_files)} cookie file(s). Parsing...", "green")
+            self._log(f"[*] Found {len(cookie_files)} cookie file(s). Parsing...", "green")
             accounts = []
             for fpath in cookie_files:
                 accounts.extend(parse_accounts_from_file(fpath))
@@ -500,19 +196,18 @@ class SpotifyToolsApp:
 
             total = len(accounts)
             if total == 0:
-                self._emit("log", "[!] No valid Spotify cookies found in those files.", "red")
-                self._emit("done", "No valid cookies found.")
+                self._log("[!] No valid Spotify cookies found.", "red")
+                self._set_running(False, "No valid cookies found.")
                 return
 
-            os.makedirs(results_dir, exist_ok=True)
             for fname in ("manager.txt", "invited.txt", "individual.txt", "student.txt", "free.txt", "expired.txt"):
                 with open(os.path.join(results_dir, fname), "w", encoding="utf-8"):
                     pass
 
-            self._emit("stat", "TOTAL", total)
-            self._emit("log", f"[*] Checking {total} unique account(s) with {NUM_THREADS} threads...", "green")
+            self._set_stat("TOTAL", total)
+            self._log(f"[*] Checking {total} unique account(s) with {NUM_THREADS} threads...", "green")
 
-            counts = {"MANAGER": 0, "INVITED": 0, "INDIVIDUAL": 0, "STUDENT": 0, "FREE": 0, "EXPIRED": 0}
+            counts = {"MANAGER": 0, "INVITED": 0, "INDIVIDUAL": 0, "STUDENT": 0, "EXPIRED": 0}
             done = 0
 
             with ThreadPoolExecutor(max_workers=NUM_THREADS) as executor:
@@ -527,61 +222,59 @@ class SpotifyToolsApp:
                     save_account_check(res, results_dir=results_dir)
                     done += 1
                     st = res["status"]
-                    if st in counts:
+                    if st in ("MANAGER", "INVITED", "INDIVIDUAL", "STUDENT"):
                         counts[st] += 1
-                        self._emit("stat", st, counts[st])
+                        self._set_stat(st, counts[st])
                     else:
                         counts["EXPIRED"] += 1
-                        self._emit("stat", "EXPIRED", counts["EXPIRED"])
+                        self._set_stat("EXPIRED", counts["EXPIRED"])
 
-                    tag = {
+                    tone = {
                         "MANAGER": "green",
                         "INVITED": "blue",
                         "INDIVIDUAL": "purple",
                         "STUDENT": "yellow",
                         "FREE": "muted",
                     }.get(st, "red")
-                    self._emit(
-                        "log",
+                    self._log(
                         f"[{done}/{total}] {st:<10} | {res['email']} | {res['country']} | {res['plan_name']}",
-                        tag,
+                        tone,
                     )
-                    self._emit("progress", done, total)
+                    self._set_progress(done, total, f"Checking {done}/{total}...")
 
-            self._emit("log", f"[✓] Check complete. Results saved in {results_dir}", "green")
-            self._emit("done", f"Check complete ({done}/{total} accounts processed).")
+            self._log(f"[✓] Check complete. Saved to {results_dir}", "green")
+            self._set_running(False, f"Check complete ({done}/{total} processed).")
         except Exception as e:
-            self._emit("log", f"[!] Error: {e}", "red")
-            self._emit("error", str(e))
+            self._log(f"[!] Error: {e}", "red")
+            self._set_running(False, "Check failed.")
 
-    def _start_upgrade(self):
+    def start_upgrade(self, dry_run: bool = False):
         if self.is_running:
             return
         results_dir = self._get_results_dir()
         if not results_dir:
             return
         self.stop_event.clear()
-        self.progress["value"] = 0
+        self._set_progress(0, 100, "Running /upgrade...")
         self._set_running(True, "Running /upgrade...")
-        threading.Thread(target=self._worker_upgrade, args=(results_dir,), daemon=True).start()
+        threading.Thread(target=self._worker_upgrade, args=(results_dir, bool(dry_run)), daemon=True).start()
 
-    def _worker_upgrade(self, results_dir: str):
+    def _worker_upgrade(self, results_dir: str, dry_run: bool):
         try:
-            dry_run = self.dry_run_var.get()
             cookie_file = resolve_individuals_file(None, results_dir=results_dir)
             if not cookie_file:
-                self._emit("log", f"[!] Could not find {os.path.join(results_dir, 'individual.txt')}. Run /check first.", "red")
-                self._emit("done", "Missing individual.txt.")
+                self._log(f"[!] Could not find {os.path.join(results_dir, 'individual.txt')}. Run Check first.", "red")
+                self._set_running(False, "Missing individual.txt.")
                 return
 
             accounts = dedupe_accounts_by_sp_dc(parse_accounts_from_file(cookie_file))
             total = len(accounts)
             if total == 0:
-                self._emit("log", "[!] No accounts found in individual.txt.", "yellow")
-                self._emit("done", "No individual accounts to upgrade.")
+                self._log("[!] No accounts found in individual.txt.", "yellow")
+                self._set_running(False, "No individual accounts found.")
                 return
 
-            self._emit("log", f"[*] Phase 1: Checking {total} account(s) for Family upgrade...", "green")
+            self._log(f"[*] Phase 1: Checking {total} account(s) for Family upgrade...", "green")
             check_results = []
             done = 0
 
@@ -598,24 +291,23 @@ class SpotifyToolsApp:
                         _save_upgraded_manager(res, results_dir=results_dir)
                     check_results.append(res)
                     done += 1
-                    tag = {
+                    tone = {
                         "UPGRADE": "purple",
                         "MANAGER": "green",
                         "SKIPPED": "yellow",
                     }.get(res["status"], "red")
-                    self._emit(
-                        "log",
+                    self._log(
                         f"[{done}/{total}] {res['status']:<8} | {res.get('email', 'Unknown')} | {res.get('reason', res.get('plan_name', ''))}",
-                        tag,
+                        tone,
                     )
-                    self._emit("progress", done, total)
+                    self._set_progress(done, total, f"Checking upgrade {done}/{total}...")
 
             upgrade_ready = [r for r in check_results if r["status"] == "UPGRADE"]
             if not upgrade_ready or self.stop_event.is_set():
-                self._emit("done", f"Upgrade check complete ({len(upgrade_ready)} upgradeable).")
+                self._set_running(False, f"Upgrade check complete ({len(upgrade_ready)} upgradeable).")
                 return
 
-            self._emit("log", f"[*] Phase 2: Upgrading {len(upgrade_ready)} eligible account(s)...", "purple")
+            self._log(f"[*] Phase 2: Upgrading {len(upgrade_ready)} eligible account(s)...", "purple")
             upgraded_ok = 0
             for idx, item in enumerate(upgrade_ready, 1):
                 if self.stop_event.is_set():
@@ -624,26 +316,26 @@ class SpotifyToolsApp:
                 ok = out.get("status") in ("UPGRADED", "DRY_RUN", "MANAGER")
                 if ok:
                     upgraded_ok += 1
-                self._emit(
-                    "log",
+                self._log(
                     f"[Upgrade {idx}/{len(upgrade_ready)}] {out.get('status')} | {out.get('email', 'Unknown')} | {out.get('reason', '')}",
                     "green" if ok else "red",
                 )
-                self._emit("progress", idx, len(upgrade_ready))
+                self._set_progress(idx, len(upgrade_ready), f"Upgrading {idx}/{len(upgrade_ready)}...")
 
-            self._emit("done", f"Upgrade finished ({upgraded_ok}/{len(upgrade_ready)} succeeded).")
+            self._set_running(False, f"Upgrade finished ({upgraded_ok}/{len(upgrade_ready)} succeeded).")
         except Exception as e:
-            self._emit("log", f"[!] Upgrade error: {e}", "red")
-            self._emit("error", str(e))
+            self._log(f"[!] Upgrade error: {e}", "red")
+            self._set_running(False, "Upgrade failed.")
 
-    def _start_link_gen(self):
+    def start_link_gen(self):
         if self.is_running:
             return
         results_dir = self._get_results_dir()
         if not results_dir:
             return
         self.stop_event.clear()
-        self.progress["value"] = 0
+        self._eval("window.uiClearLinks()")
+        self._set_progress(0, 100, "Generating Family invite links...")
         self._set_running(True, "Generating Family invite links...")
         threading.Thread(target=self._worker_link_gen, args=(results_dir,), daemon=True).start()
 
@@ -651,18 +343,18 @@ class SpotifyToolsApp:
         try:
             manager_file = os.path.join(results_dir, "manager.txt")
             if not os.path.exists(manager_file):
-                self._emit("log", f"[!] No {manager_file} found. Run /check first.", "red")
-                self._emit("done", "Missing manager.txt.")
+                self._log(f"[!] No {manager_file} found. Run Check first.", "red")
+                self._set_running(False, "Missing manager.txt.")
                 return
 
             accounts = dedupe_accounts_by_sp_dc(parse_accounts_from_file(manager_file))
             total = len(accounts)
             if total == 0:
-                self._emit("log", "[!] No manager accounts found in manager.txt.", "yellow")
-                self._emit("done", "No manager accounts found.")
+                self._log("[!] No manager accounts found in manager.txt.", "yellow")
+                self._set_running(False, "No manager accounts found.")
                 return
 
-            self._emit("log", f"[*] Extracting Family invite links for {total} manager(s)...", "blue")
+            self._log(f"[*] Extracting Family invite links for {total} manager(s)...", "blue")
             links_results = []
             success_count = 0
 
@@ -673,14 +365,17 @@ class SpotifyToolsApp:
                 links_results.append(r)
                 if r["status"] == "SUCCESS":
                     success_count += 1
-                    self._emit(
-                        "log",
-                        f"[{idx}/{total}] {r['email']} | Slots: {r['available_slots']}/{r['capacity']} | {r['invite_link']}",
+                    slots_text = f"{r['available_slots']}/{r['capacity']} Free Slots"
+                    self._eval(
+                        f"window.uiAddLinkCard({json.dumps(r['email'])}, {json.dumps(slots_text)}, {json.dumps(r['invite_link'])})"
+                    )
+                    self._log(
+                        f"[{idx}/{total}] {r['email']} | {slots_text} | {r['invite_link']}",
                         "green",
                     )
                 else:
-                    self._emit("log", f"[{idx}/{total}] {r['email']} | Expired / Inactive", "red")
-                self._emit("progress", idx, total)
+                    self._log(f"[{idx}/{total}] {r['email']} | Expired / Inactive", "red")
+                self._set_progress(idx, total, f"Extracting links {idx}/{total}...")
 
             links_txt = os.path.join(results_dir, "links.txt")
             links_json = os.path.join(results_dir, "links.json")
@@ -697,21 +392,27 @@ class SpotifyToolsApp:
             with open(links_json, "w", encoding="utf-8") as f:
                 json.dump(links_results, f, indent=2, ensure_ascii=False)
 
-            self._emit("log", f"[✓] Saved {success_count} invite link(s) to {links_txt} & links.json", "green")
-            self._emit("done", f"Link generation complete ({success_count}/{total} active).")
+            self._log(f"[✓] Saved {success_count} invite link(s) to {links_txt} & links.json", "green")
+            self._set_running(False, f"Link generation complete ({success_count}/{total} active).")
         except Exception as e:
-            self._emit("log", f"[!] Link Gen error: {e}", "red")
-            self._emit("error", str(e))
-
-    def _on_exit(self):
-        self.stop_event.set()
-        self.root.destroy()
+            self._log(f"[!] Link Gen error: {e}", "red")
+            self._set_running(False, "Link generation failed.")
 
 
 def launch_gui():
-    root = tk.Tk()
-    SpotifyToolsApp(root)
-    root.mainloop()
+    api = SpotifyWebAPI()
+    ui_path = _resolve_ui_html()
+    window = webview.create_window(
+        "Spotify Multi-Tool Suite",
+        url=ui_path,
+        js_api=api,
+        width=1060,
+        height=720,
+        min_size=(900, 600),
+        background_color="#090b0f",
+    )
+    api.window = window
+    webview.start(debug=False)
 
 
 if __name__ == "__main__":

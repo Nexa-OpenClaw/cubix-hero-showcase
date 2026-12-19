@@ -1,0 +1,752 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Spotify Multi-Tool Suite</title>
+<style>
+  :root {
+    --bg: #090b0f;
+    --surface: #11141b;
+    --surface-2: #171b24;
+    --surface-hover: #1d222e;
+    --border: rgba(255, 255, 255, 0.08);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --text: #f3f5f8;
+    --muted: #8b94a5;
+    --green: #1ed760;
+    --green-dim: rgba(30, 215, 96, 0.14);
+    --purple: #a855f7;
+    --purple-dim: rgba(168, 85, 247, 0.14);
+    --blue: #3b82f6;
+    --blue-dim: rgba(59, 130, 246, 0.14);
+    --yellow: #facc15;
+    --red: #ef4444;
+    --red-dim: rgba(239, 68, 68, 0.14);
+    --radius: 14px;
+    --radius-sm: 10px;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: "Segoe UI Variable", "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: radial-gradient(circle at 18% 0%, rgba(30, 215, 96, 0.08), transparent 42%),
+                radial-gradient(circle at 88% 12%, rgba(168, 85, 247, 0.07), transparent 38%),
+                var(--bg);
+    color: var(--text);
+    height: 100vh;
+    overflow: hidden;
+    user-select: none;
+    display: flex;
+  }
+
+  /* Sidebar */
+  .sidebar {
+    width: 230px;
+    background: rgba(17, 20, 27, 0.85);
+    backdrop-filter: blur(20px);
+    border-right: 1px solid var(--border);
+    display: flex;
+    flex-direction: column;
+    padding: 20px 14px;
+    flex-shrink: 0;
+  }
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 4px 8px 22px;
+  }
+
+  .brand-icon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: linear-gradient(135deg, #1ed760, #129b42);
+    display: grid;
+    place-items: center;
+    box-shadow: 0 6px 20px rgba(30, 215, 96, 0.25);
+  }
+
+  .brand-title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+
+  .brand-sub {
+    font-size: 11px;
+    color: var(--muted);
+  }
+
+  .nav-label {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    padding: 0 10px 8px;
+    font-weight: 600;
+  }
+
+  .nav-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: var(--radius-sm);
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    border: 1px solid transparent;
+    margin-bottom: 4px;
+  }
+
+  .nav-item:hover {
+    background: var(--surface-hover);
+    color: var(--text);
+  }
+
+  .nav-item.active {
+    background: rgba(30, 215, 96, 0.11);
+    color: var(--green);
+    border-color: rgba(30, 215, 96, 0.25);
+    font-weight: 600;
+  }
+
+  .nav-item svg { width: 17px; height: 17px; flex-shrink: 0; }
+
+  .sidebar-footer {
+    margin-top: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding-top: 14px;
+    border-top: 1px solid var(--border);
+  }
+
+  .btn-ghost {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 9px 12px;
+    border-radius: var(--radius-sm);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .btn-ghost:hover {
+    background: var(--surface-hover);
+    border-color: var(--border-strong);
+  }
+
+  .btn-exit:hover {
+    background: var(--red-dim);
+    border-color: rgba(239, 68, 68, 0.35);
+    color: #fca5a5;
+  }
+
+  /* Main Area */
+  .main {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding: 20px 24px;
+    gap: 14px;
+    overflow: hidden;
+  }
+
+  /* Pickers Row */
+  .pickers {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 12px;
+  }
+
+  .card {
+    background: rgba(17, 20, 27, 0.88);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 14px 16px;
+    backdrop-filter: blur(12px);
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+    gap: 8px;
+  }
+
+  .card-title {
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .step-pill {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border-strong);
+    color: var(--muted);
+  }
+
+  .btn-group {
+    display: flex;
+    gap: 6px;
+  }
+
+  .btn-sm {
+    padding: 6px 11px;
+    font-size: 11.5px;
+    font-weight: 600;
+    border-radius: 8px;
+    border: 1px solid var(--border-strong);
+    background: var(--surface-2);
+    color: var(--text);
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .btn-sm:hover {
+    background: var(--surface-hover);
+    transform: translateY(-1px);
+  }
+
+  .path-box {
+    font-family: "Cascadia Code", "Consolas", monospace;
+    font-size: 11.5px;
+    color: var(--muted);
+    background: rgba(9, 11, 15, 0.75);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 8px 10px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .path-box.selected { color: var(--green); border-color: rgba(30, 215, 96, 0.25); }
+  .path-box.selected-blue { color: #93c5fd; border-color: rgba(59, 130, 246, 0.28); }
+
+  /* Stats Row */
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 10px;
+  }
+
+  .stat-card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .stat-label {
+    font-size: 11px;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .dot { width: 7px; height: 7px; border-radius: 50%; }
+  .stat-val { font-size: 20px; font-weight: 700; letter-spacing: -0.02em; }
+
+  /* Action Bar + Progress */
+  .action-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 14px;
+  }
+
+  .action-left {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 18px;
+    border-radius: 10px;
+    border: none;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    color: #050806;
+    background: linear-gradient(135deg, #1ed760, #16b84f);
+    box-shadow: 0 6px 20px rgba(30, 215, 96, 0.22);
+  }
+
+  .btn-primary.purple {
+    color: #ffffff;
+    background: linear-gradient(135deg, #a855f7, #7e22ce);
+    box-shadow: 0 6px 20px rgba(168, 85, 247, 0.25);
+  }
+
+  .btn-primary.blue {
+    color: #ffffff;
+    background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+    box-shadow: 0 6px 20px rgba(59, 130, 246, 0.25);
+  }
+
+  .btn-primary:hover:not(:disabled) {
+    transform: translateY(-1px);
+    filter: brightness(1.08);
+  }
+
+  .btn-primary:disabled, .btn-stop:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+    transform: none;
+  }
+
+  .btn-stop {
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid rgba(239, 68, 68, 0.35);
+    background: var(--red-dim);
+    color: #fca5a5;
+    font-size: 12.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: all 0.15s ease;
+  }
+
+  .toggle-wrap {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .toggle-wrap input { accent-color: var(--purple); width: 15px; height: 15px; cursor: pointer; }
+
+  .progress-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .progress-meta {
+    display: flex;
+    justify-content: space-between;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+
+  .progress-track {
+    height: 7px;
+    background: var(--surface-2);
+    border-radius: 999px;
+    overflow: hidden;
+    border: 1px solid var(--border);
+  }
+
+  .progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #1ed760, #3b82f6);
+    border-radius: 999px;
+    transition: width 0.25s ease;
+  }
+
+  /* Log & Links Panel */
+  .workspace-card {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .log-box {
+    flex: 1;
+    background: #07090c;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    font-family: "Cascadia Code", "Consolas", monospace;
+    font-size: 12px;
+    line-height: 1.55;
+    overflow-y: auto;
+    user-select: text;
+  }
+
+  .log-line { margin-bottom: 2px; word-break: break-word; }
+  .log-green { color: #4ade80; }
+  .log-blue { color: #60a5fa; }
+  .log-purple { color: #c084fc; }
+  .log-yellow { color: #facc15; }
+  .log-red { color: #f87171; }
+  .log-muted { color: #8b94a5; }
+
+  .links-grid {
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+    margin-bottom: 10px;
+    max-height: 185px;
+    overflow-y: auto;
+  }
+
+  .links-grid.visible { display: flex; }
+
+  .link-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+  }
+
+  .link-email { font-size: 12.5px; font-weight: 600; }
+  .link-meta { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .link-url { font-family: "Cascadia Code", monospace; font-size: 11.5px; color: var(--green); }
+
+  .toast {
+    position: fixed;
+    bottom: 20px;
+    right: 24px;
+    background: #171b24;
+    border: 1px solid rgba(30, 215, 96, 0.35);
+    color: var(--text);
+    padding: 10px 16px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    transform: translateY(10px);
+    transition: all 0.2s ease;
+    pointer-events: none;
+  }
+
+  .toast.show { opacity: 1; transform: translateY(0); }
+
+  ::-webkit-scrollbar { width: 7px; height: 7px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 999px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.24); }
+</style>
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-icon">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="#061209" stroke-width="2.4" stroke-linecap="round">
+          <path d="M4 9c5-2 11-1.5 16 1" />
+          <path d="M5.5 13c4-1.5 9-1 13 1" />
+          <path d="M7 17c3-1 6.5-.7 9.5.7" />
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">Spotify Suite</div>
+        <div class="brand-sub">Native Desktop App</div>
+      </div>
+    </div>
+
+    <div class="nav-label">Workspace</div>
+    <div class="nav-item active" data-tab="check" onclick="switchTab('check')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+      Check Cookies
+    </div>
+    <div class="nav-item" data-tab="upgrade" onclick="switchTab('upgrade')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+      Upgrade Family
+    </div>
+    <div class="nav-item" data-tab="linkgen" onclick="switchTab('linkgen')">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/></svg>
+      Link Generator
+    </div>
+
+    <div class="sidebar-footer">
+      <button class="btn-ghost" onclick="openResults()">Open Results Folder</button>
+      <button class="btn-ghost btn-exit" onclick="exitApp()">Exit App</button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <!-- Step 1 & Step 2 Pickers -->
+    <section class="pickers">
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title"><span class="step-pill">STEP 1</span> Input Cookies</div>
+          <div class="btn-group">
+            <button class="btn-sm" onclick="selectInputFolder()">Select Folder</button>
+            <button class="btn-sm" onclick="selectInputFile()">Select .txt File</button>
+          </div>
+        </div>
+        <div id="inputPath" class="path-box">No cookies folder or .txt file selected</div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div class="card-title"><span class="step-pill">STEP 2</span> Output Folder</div>
+          <div class="btn-group">
+            <button class="btn-sm" onclick="selectOutputFolder()">Select Output Folder</button>
+          </div>
+        </div>
+        <div id="outputPath" class="path-box">No output folder selected (creates results/ inside)</div>
+      </div>
+    </section>
+
+    <!-- Live Metrics -->
+    <section class="stats">
+      <div class="stat-card">
+        <div class="stat-label"><span class="dot" style="background:#f3f5f8"></span>Total</div>
+        <div id="stat-TOTAL" class="stat-val">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label"><span class="dot" style="background:#1ed760"></span>Manager</div>
+        <div id="stat-MANAGER" class="stat-val" style="color:#1ed760">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label"><span class="dot" style="background:#3b82f6"></span>Invited</div>
+        <div id="stat-INVITED" class="stat-val" style="color:#60a5fa">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label"><span class="dot" style="background:#a855f7"></span>Individual</div>
+        <div id="stat-INDIVIDUAL" class="stat-val" style="color:#c084fc">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label"><span class="dot" style="background:#facc15"></span>Student</div>
+        <div id="stat-STUDENT" class="stat-val" style="color:#facc15">0</div>
+      </div>
+      <div class="stat-card">
+        <div class="stat-label"><span class="dot" style="background:#ef4444"></span>Expired / Free</div>
+        <div id="stat-EXPIRED" class="stat-val" style="color:#f87171">0</div>
+      </div>
+    </section>
+
+    <!-- Action Bar -->
+    <section class="card action-bar">
+      <div class="action-left">
+        <button id="btnRun" class="btn-primary" onclick="runActiveTab()">▶ Start Cookie Check</button>
+        <button id="btnStop" class="btn-stop" onclick="stopRun()" disabled>Stop</button>
+        <label id="dryRunWrap" class="toggle-wrap" style="display:none;">
+          <input id="dryRunChk" type="checkbox" />
+          Dry Run
+        </label>
+      </div>
+      <div class="progress-wrap">
+        <div class="progress-meta">
+          <span id="statusText">Ready — select input cookies and output folder first.</span>
+          <span id="progressPct">0%</span>
+        </div>
+        <div class="progress-track">
+          <div id="progressFill" class="progress-fill"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Results & Activity Log -->
+    <section class="card workspace-card">
+      <div class="card-head">
+        <div class="card-title" id="panelTitle">Activity Log</div>
+        <button class="btn-sm" onclick="clearLog()">Clear Log</button>
+      </div>
+      <div id="linksGrid" class="links-grid"></div>
+      <div id="logBox" class="log-box"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast">Copied to clipboard</div>
+
+  <script>
+    let activeTab = "check";
+    let isRunning = false;
+
+    function switchTab(tab) {
+      activeTab = tab;
+      document.querySelectorAll(".nav-item").forEach(el => {
+        el.classList.toggle("active", el.dataset.tab === tab);
+      });
+      const btn = document.getElementById("btnRun");
+      const dryWrap = document.getElementById("dryRunWrap");
+      const linksGrid = document.getElementById("linksGrid");
+      btn.classList.remove("purple", "blue");
+      dryWrap.style.display = "none";
+      linksGrid.classList.toggle("visible", tab === "linkgen" && linksGrid.children.length > 0);
+
+      if (tab === "check") {
+        btn.textContent = "▶ Start Cookie Check";
+      } else if (tab === "upgrade") {
+        btn.textContent = "⚡ Start Family Upgrade";
+        btn.classList.add("purple");
+        dryWrap.style.display = "flex";
+      } else if (tab === "linkgen") {
+        btn.textContent = "🔗 Generate Invite Links";
+        btn.classList.add("blue");
+      }
+    }
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.classList.add("show");
+      setTimeout(() => t.classList.remove("show"), 2000);
+    }
+
+    async function selectInputFolder() {
+      const res = await window.pywebview.api.select_input_folder();
+      if (res && res.path) {
+        const box = document.getElementById("inputPath");
+        box.textContent = "[FOLDER] " + res.path;
+        box.classList.add("selected");
+      }
+    }
+
+    async function selectInputFile() {
+      const res = await window.pywebview.api.select_input_file();
+      if (res && res.path) {
+        const box = document.getElementById("inputPath");
+        box.textContent = "[FILE] " + res.path;
+        box.classList.add("selected");
+      }
+    }
+
+    async function selectOutputFolder() {
+      const res = await window.pywebview.api.select_output_folder();
+      if (res && res.path) {
+        const box = document.getElementById("outputPath");
+        box.textContent = "[RESULTS] " + res.path;
+        box.classList.add("selected-blue");
+      }
+    }
+
+    async function runActiveTab() {
+      if (isRunning) return;
+      if (activeTab === "check") {
+        await window.pywebview.api.start_check();
+      } else if (activeTab === "upgrade") {
+        const dryRun = document.getElementById("dryRunChk").checked;
+        await window.pywebview.api.start_upgrade(dryRun);
+      } else if (activeTab === "linkgen") {
+        await window.pywebview.api.start_link_gen();
+      }
+    }
+
+    async function stopRun() {
+      await window.pywebview.api.stop_current();
+    }
+
+    async function openResults() {
+      await window.pywebview.api.open_results_dir();
+    }
+
+    async function exitApp() {
+      await window.pywebview.api.exit_app();
+    }
+
+    function clearLog() {
+      document.getElementById("logBox").innerHTML = "";
+    }
+
+    // Called from Python backend
+    window.uiAppendLog = function(msg, tone) {
+      const box = document.getElementById("logBox");
+      const div = document.createElement("div");
+      div.className = "log-line " + (tone ? "log-" + tone : "");
+      div.textContent = msg;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    };
+
+    window.uiSetStat = function(key, val) {
+      const el = document.getElementById("stat-" + key);
+      if (el) el.textContent = String(val);
+    };
+
+    window.uiResetStats = function() {
+      ["TOTAL", "MANAGER", "INVITED", "INDIVIDUAL", "STUDENT", "EXPIRED"].forEach(k => {
+        const el = document.getElementById("stat-" + k);
+        if (el) el.textContent = "0";
+      });
+      window.uiSetProgress(0, 100, "Starting...");
+    };
+
+    window.uiSetProgress = function(done, total, status) {
+      const pct = total ? Math.round((done / total) * 100) : 0;
+      document.getElementById("progressFill").style.width = pct + "%";
+      document.getElementById("progressPct").textContent = pct + "%";
+      if (status) document.getElementById("statusText").textContent = status;
+    };
+
+    window.uiSetRunning = function(running, status) {
+      isRunning = running;
+      document.getElementById("btnRun").disabled = running;
+      document.getElementById("btnStop").disabled = !running;
+      if (status) document.getElementById("statusText").textContent = status;
+    };
+
+    window.uiClearLinks = function() {
+      const grid = document.getElementById("linksGrid");
+      grid.innerHTML = "";
+      grid.classList.remove("visible");
+    };
+
+    window.uiAddLinkCard = function(email, slotsText, link) {
+      const grid = document.getElementById("linksGrid");
+      grid.classList.add("visible");
+      const card = document.createElement("div");
+      card.className = "link-item";
+
+      const info = document.createElement("div");
+      const em = document.createElement("div");
+      em.className = "link-email";
+      em.textContent = email + " • " + slotsText;
+      const url = document.createElement("div");
+      url.className = "link-url";
+      url.textContent = link;
+      info.appendChild(em);
+      info.appendChild(url);
+
+      const copyBtn = document.createElement("button");
+      copyBtn.className = "btn-sm";
+      copyBtn.textContent = "Copy Link";
+      copyBtn.onclick = () => {
+        navigator.clipboard.writeText(link);
+        showToast("Invite link copied!");
+      };
+
+      card.appendChild(info);
+      card.appendChild(copyBtn);
+      grid.appendChild(card);
+    };
+
+    window.uiAlert = function(msg) {
+      showToast(msg);
+    };
+  </script>
+</body>
+</html>
