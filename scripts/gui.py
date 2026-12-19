@@ -4,12 +4,9 @@
 import json
 import os
 import queue
-import shutil
 import subprocess
 import sys
-import tempfile
 import threading
-import zipfile
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import tkinter as tk
 from tkinter import filedialog, messagebox, scrolledtext, ttk
@@ -48,56 +45,6 @@ ACCENT_YELLOW = "#FACC15"
 ACCENT_RED = "#EF4444"
 
 
-def _find_rar_extractor() -> tuple[str, str] | None:
-    """Finds an installed RAR/7z CLI extractor on Windows or Linux."""
-    candidates = [
-        ("unrar", shutil.which("unrar")),
-        ("7z", shutil.which("7z")),
-        ("unrar", r"C:\Program Files\WinRAR\UnRAR.exe"),
-        ("unrar", r"C:\Program Files (x86)\WinRAR\UnRAR.exe"),
-        ("7z", r"C:\Program Files\7-Zip\7z.exe"),
-        ("7z", r"C:\Program Files (x86)\7-Zip\7z.exe"),
-    ]
-    for kind, path in candidates:
-        if path and os.path.isfile(path):
-            return kind, path
-    return None
-
-
-def _extract_archive(archive_path: str, dest_dir: str) -> None:
-    """Extracts a .zip or .rar archive into dest_dir."""
-    ext = os.path.splitext(archive_path)[1].lower()
-    if ext == ".zip":
-        with zipfile.ZipFile(archive_path, "r") as zf:
-            zf.extractall(dest_dir)
-        return
-
-    if ext == ".rar":
-        extractor = _find_rar_extractor()
-        if not extractor:
-            raise RuntimeError(
-                "To extract .rar files, install WinRAR or 7-Zip (or convert the archive to .zip)."
-            )
-        kind, exe = extractor
-        if kind == "unrar":
-            cmd = [exe, "x", "-o+", "-y", archive_path, dest_dir]
-        else:
-            cmd = [exe, "x", f"-o{dest_dir}", "-y", archive_path]
-        creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        proc = subprocess.run(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            creationflags=creationflags,
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(proc.stderr.strip() or proc.stdout.strip() or "Failed to extract .rar archive.")
-        return
-
-    raise RuntimeError(f"Unsupported archive format: {ext}")
-
-
 class SpotifyToolsApp:
     """Main Tkinter desktop application for Spotify-Tools."""
 
@@ -112,9 +59,8 @@ class SpotifyToolsApp:
         self.is_running = False
         self.stop_event = threading.Event()
         self.selected_source_path = ""
-        self.selected_source_type = ""  # "folder" or "archive"
+        self.selected_source_type = ""  # "folder" or "file"
         self.selected_output_dir = ""
-        self.extracted_temp_dir: str | None = None
         self.dry_run_var = tk.BooleanVar(value=False)
 
         self.stat_vars = {
@@ -126,9 +72,9 @@ class SpotifyToolsApp:
             "FREE": tk.StringVar(value="0"),
             "EXPIRED": tk.StringVar(value="0"),
         }
-        self.source_label_var = tk.StringVar(value="No cookies folder or archive selected")
+        self.source_label_var = tk.StringVar(value="No cookies folder or file selected")
         self.output_label_var = tk.StringVar(value="No output folder selected (creates 'results/' inside)")
-        self.status_var = tk.StringVar(value="Ready — 1) Select input cookies, 2) Select output folder, then run.")
+        self.status_var = tk.StringVar(value="Ready — 1) Select input folder/file, 2) Select output folder, then run.")
 
         self._configure_styles()
         self._build_ui()
@@ -199,7 +145,7 @@ class SpotifyToolsApp:
 
         tk.Label(
             src_top,
-            text="1. Select Cookies Source (Folder / .zip / .rar)",
+            text="1. Select Input Cookies (Folder or .txt File)",
             font=("Segoe UI", 10, "bold"),
             fg=TEXT_PRIMARY,
             bg=BG_CARD,
@@ -209,7 +155,7 @@ class SpotifyToolsApp:
         btn_frame.pack(side="right")
 
         self._make_button(btn_frame, "Select Folder", self._select_folder, bg="#2A2A2A").pack(side="left", padx=(0, 8))
-        self._make_button(btn_frame, "Select ZIP / RAR", self._select_archive, bg="#2A2A2A").pack(side="left")
+        self._make_button(btn_frame, "Select File (.txt)", self._select_file, bg="#2A2A2A").pack(side="left")
 
         src_path_box = tk.Label(
             src_card,
@@ -384,39 +330,32 @@ class SpotifyToolsApp:
             font=font,
         )
 
-    def _clear_temp_extract(self):
-        if self.extracted_temp_dir and os.path.isdir(self.extracted_temp_dir):
-            shutil.rmtree(self.extracted_temp_dir, ignore_errors=True)
-        self.extracted_temp_dir = None
-
     def _select_folder(self):
         if self.is_running:
             return
         folder = filedialog.askdirectory(title="Select Cookies Folder")
         if not folder:
             return
-        self._clear_temp_extract()
         self.selected_source_path = folder
         self.selected_source_type = "folder"
         self.source_label_var.set(f"[FOLDER] {folder}")
         self._log(f"Selected cookies folder: {folder}", "green")
-        self.status_var.set("Folder selected. Click 'Check Cookies (/check)' to start.")
+        self.status_var.set("Input folder selected. Select output folder (Step 2) or run.")
 
-    def _select_archive(self):
+    def _select_file(self):
         if self.is_running:
             return
-        archive = filedialog.askopenfilename(
-            title="Select Cookies Archive (.zip or .rar)",
-            filetypes=[("Archive files", "*.zip *.rar"), ("ZIP archives", "*.zip"), ("RAR archives", "*.rar")],
+        fpath = filedialog.askopenfilename(
+            title="Select Cookies File (.txt)",
+            filetypes=[("Text files", "*.txt"), ("All files", "*.*")],
         )
-        if not archive:
+        if not fpath:
             return
-        self._clear_temp_extract()
-        self.selected_source_path = archive
-        self.selected_source_type = "archive"
-        self.source_label_var.set(f"[ARCHIVE] {archive}")
-        self._log(f"Selected archive: {archive}", "green")
-        self.status_var.set("Archive selected. Now select an output folder if not set.")
+        self.selected_source_path = fpath
+        self.selected_source_type = "file"
+        self.source_label_var.set(f"[FILE] {fpath}")
+        self._log(f"Selected cookies file: {fpath}", "green")
+        self.status_var.set("Input file selected. Select output folder (Step 2) or run.")
 
     def _select_output_folder(self):
         if self.is_running:
@@ -438,22 +377,20 @@ class SpotifyToolsApp:
         os.makedirs(results_dir, exist_ok=True)
         return results_dir
 
-    def _prepare_cookie_root(self) -> str | None:
+    def _resolve_cookie_files(self) -> list[str] | None:
         if not self.selected_source_path:
-            messagebox.showwarning("No Cookies Selected", "Please select a cookies folder, .zip, or .rar file first.")
+            messagebox.showwarning("No Cookies Selected", "Please select an input cookies folder or .txt file first (Step 1).")
             return None
+        if self.selected_source_type == "file":
+            if not os.path.isfile(self.selected_source_path):
+                messagebox.showerror("File Missing", "The selected cookies file no longer exists.")
+                return None
+            return [self.selected_source_path]
         if self.selected_source_type == "folder":
             if not os.path.isdir(self.selected_source_path):
                 messagebox.showerror("Folder Missing", "The selected cookies folder no longer exists.")
                 return None
-            return self.selected_source_path
-        if self.selected_source_type == "archive":
-            self._clear_temp_extract()
-            tmp = tempfile.mkdtemp(prefix="spotify_cookies_")
-            self.extracted_temp_dir = tmp
-            self._emit("log", f"Extracting {os.path.basename(self.selected_source_path)}...", "muted")
-            _extract_archive(self.selected_source_path, tmp)
-            return tmp
+            return find_cookie_files(self.selected_source_path, results_dir_name="__none__")
         return None
 
     def _set_running(self, running: bool, status_msg: str = ""):
@@ -534,7 +471,7 @@ class SpotifyToolsApp:
         if self.is_running:
             return
         if not self.selected_source_path:
-            messagebox.showwarning("Select Cookies First", "Please select a cookies folder, .zip, or .rar file first (Step 1).")
+            messagebox.showwarning("Select Cookies First", "Please select an input cookies folder or .txt file first (Step 1).")
             return
         results_dir = self._get_results_dir()
         if not results_dir:
@@ -546,12 +483,10 @@ class SpotifyToolsApp:
 
     def _worker_check(self, results_dir: str):
         try:
-            root_path = self._prepare_cookie_root()
-            if not root_path:
+            cookie_files = self._resolve_cookie_files()
+            if cookie_files is None:
                 self._emit("done", "Ready.")
                 return
-
-            cookie_files = find_cookie_files(root_path, results_dir_name="__none__")
             if not cookie_files:
                 self._emit("log", "[!] No cookie .txt files found in the selected source.", "red")
                 self._emit("done", "No cookie .txt files found.")
@@ -770,7 +705,6 @@ class SpotifyToolsApp:
 
     def _on_exit(self):
         self.stop_event.set()
-        self._clear_temp_extract()
         self.root.destroy()
 
 
