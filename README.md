@@ -19,12 +19,12 @@
 
 **Linux / macOS**
 ```sh
-curl -fsSL https://sumitvoid.github.io/netflix-tools.sh | sh
+curl -fsSL https://raw.githubusercontent.com/sumitvoid/netflix-tools/main/install.sh | sh
 ```
 
 **Windows (PowerShell)**
 ```powershell
-wsl -e sh -c "curl -fsSL https://sumitvoid.github.io/netflix-tools.sh | sh"
+wsl -e sh -c "curl -fsSL https://raw.githubusercontent.com/sumitvoid/netflix-tools/main/install.sh | sh"
 ```
 
 **Start Using**
