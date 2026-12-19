@@ -1,0 +1,46 @@
+name: Build Native Windows EXE (Nuitka)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, spotify-tools ]
+
+jobs:
+  build-exe:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Install dependencies and Nuitka
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+          pip install nuitka ordered-set zstandard
+
+      - name: Compile native spotify.exe with Nuitka
+        env:
+          PYTHONPATH: scripts
+        run: |
+          python -m nuitka `
+            --onefile `
+            --assume-yes-for-downloads `
+            --include-module=core `
+            --include-module=check `
+            --include-module=upgrade `
+            --include-module=link_gen `
+            --output-dir=dist `
+            --output-filename=spotify.exe `
+            scripts/spotify.py
+
+      - name: Upload spotify.exe artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: spotify-exe
+          path: dist/spotify.exe
