@@ -20,7 +20,13 @@ from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    KeyboardButton,
+    ReplyKeyboardMarkup,
+    Update,
+)
 from telegram.constants import ParseMode
 from telegram.ext import (
     Application,
@@ -311,6 +317,34 @@ def build_batch_report(results: List[Dict[str, Any]]) -> bytes:
 
 
 # =====================================================================
+# PERSISTENT REPLY KEYBOARD MENU
+# =====================================================================
+BTN_NETFLIX = "🎬 Netflix"
+BTN_SPOTIFY = "🎧 Spotify"
+BTN_CHATGPT = "🤖 ChatGPT"
+BTN_LOVABLE = "💜 Lovable"
+BTN_TELEGRAM = "✈️ Telegram"
+
+MAIN_MENU_KEYBOARD = ReplyKeyboardMarkup(
+    [
+        [
+            KeyboardButton(BTN_NETFLIX, style="danger"),
+            KeyboardButton(BTN_SPOTIFY, style="success"),
+        ],
+        [
+            KeyboardButton(BTN_CHATGPT, style="success"),
+            KeyboardButton(BTN_LOVABLE, style="primary"),
+        ],
+        [
+            KeyboardButton(BTN_TELEGRAM, style="primary"),
+        ],
+    ],
+    resize_keyboard=True,
+    is_persistent=True,
+)
+
+
+# =====================================================================
 # TELEGRAM HANDLERS
 # =====================================================================
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -331,7 +365,9 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "/help — Format & usage guide\n"
         "/ping — Check if the bot is alive"
     )
-    await update.effective_message.reply_text(text, parse_mode=ParseMode.HTML)
+    await update.effective_message.reply_text(
+        text, parse_mode=ParseMode.HTML, reply_markup=MAIN_MENU_KEYBOARD
+    )
 
 
 async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -348,7 +384,9 @@ async def cmd_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         "• <b>Netscape</b> (tab-separated)\n"
         "• <b>Header / key=value</b> (<code>NetflixId=...; SecureNetflixId=...</code>)"
     )
-    await update.effective_message.reply_text(text, parse_mode=ParseMode.HTML)
+    await update.effective_message.reply_text(
+        text, parse_mode=ParseMode.HTML, reply_markup=MAIN_MENU_KEYBOARD
+    )
 
 
 async def cmd_ping(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -484,6 +522,40 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     message = update.effective_message
     text = (message.text or "").strip()
     if not text:
+        return
+
+    menu_responses = {
+        BTN_NETFLIX: (
+            "🎬 <b>Netflix Checker</b>\n\n"
+            "Send a <code>.txt</code>, <code>.json</code>, or <code>.zip</code> cookie file, "
+            "or paste your Netflix cookies directly in chat to check status, account info, "
+            "and generate PC/TV/Mobile auto-login links."
+        ),
+        BTN_SPOTIFY: (
+            "🎧 <b>Spotify</b>\n\n"
+            "Spotify tools are coming soon! Meanwhile, you can use <b>🎬 Netflix</b> to check Netflix cookies."
+        ),
+        BTN_CHATGPT: (
+            "🤖 <b>ChatGPT</b>\n\n"
+            "ChatGPT tools are coming soon! Meanwhile, you can use <b>🎬 Netflix</b> to check Netflix cookies."
+        ),
+        BTN_LOVABLE: (
+            "💜 <b>Lovable</b>\n\n"
+            "Lovable tools are coming soon! Meanwhile, you can use <b>🎬 Netflix</b> to check Netflix cookies."
+        ),
+        BTN_TELEGRAM: (
+            "✈️ <b>Telegram Bot Status</b>\n\n"
+            "🟢 Bot is online and ready.\n"
+            "Use /start to refresh the menu, /help for supported cookie formats, or /ping to test latency."
+        ),
+    }
+
+    if text in menu_responses:
+        await message.reply_text(
+            menu_responses[text],
+            parse_mode=ParseMode.HTML,
+            reply_markup=MAIN_MENU_KEYBOARD,
+        )
         return
 
     cookies = parse_cookies(text)
