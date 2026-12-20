@@ -243,6 +243,7 @@ def run_check_cookies(
     counts = {"MANAGER": 0, "INVITED": 0, "INDIVIDUAL": 0, "STUDENT": 0, "FREE": 0, "EXPIRED": 0}
     individual_accounts = []
     manager_accounts = []
+    active_accounts = []
     completed = 0
 
     with ThreadPoolExecutor(max_workers=NUM_THREADS) as executor:
@@ -260,6 +261,15 @@ def run_check_cookies(
                 counts["EXPIRED"] = counts.get("EXPIRED", 0) + 1
             else:
                 counts[st] = counts.get(st, 0) + 1
+            if st not in ("EXPIRED", "ERROR"):
+                active_accounts.append({
+                    "status": st,
+                    "email": res["email"],
+                    "country": res["country"],
+                    "plan_name": res["plan_name"],
+                    "raw": acc["raw"],
+                    "source_file": acc.get("source_file", ""),
+                })
             if st == "INDIVIDUAL":
                 individual_accounts.append(acc)
             elif st == "MANAGER":
@@ -271,8 +281,8 @@ def run_check_cookies(
             if stats_cb:
                 dead_now = counts.get("EXPIRED", 0)
                 active_now = completed - dead_now
-                stats_cb(active_now, dead_now, completed, total)
-            if log_cb:
+                stats_cb(active_now, dead_now, completed, total, counts)
+            elif log_cb:
                 log_cb(f"[{completed}/{total}] {res['email']} -> {st} ({res['plan_name']})")
 
             if interactive:
@@ -318,6 +328,7 @@ def run_check_cookies(
         "counts": counts,
         "individual_accounts": individual_accounts,
         "manager_accounts": manager_accounts,
+        "active_accounts": active_accounts,
     }
 
 

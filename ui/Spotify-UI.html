@@ -30,15 +30,28 @@ button:disabled{opacity:.45;cursor:not-allowed}
 .log{display:flex;flex-direction:column;min-height:0}
 .log .row{border-bottom:1px solid #ffffff22;padding-bottom:10px;margin-bottom:8px;flex-shrink:0}
 .log h2:before{content:">_";font:16px monospace;margin-right:10px;color:#fa3350}
-.scan-bar-wrap{display:flex;align-items:center;gap:12px;margin-bottom:8px;padding:6px 10px;border-radius:9px;background:#ffffff07;border:1px solid #ffffff1a;flex-shrink:0;font:12px Consolas,monospace}
-.scan-track{flex:1;height:6px;border-radius:999px;background:#ffffff18;overflow:hidden}
-.scan-fill{height:100%;width:0%;background:linear-gradient(90deg,#22c55e,#ff1635);transition:width .15s ease}
-.stat-active{color:#4ade80;font-weight:600}
-.stat-dead{color:#f87171;font-weight:600}
+.scan-panel{margin-bottom:8px;padding:8px 12px;border-radius:10px;background:#ffffff07;border:1px solid #ffffff1a;flex-shrink:0;display:flex;flex-direction:column;gap:6px}
+.ascii-bar-row{display:flex;align-items:center;justify-content:space-between;gap:10px;font:12.5px Consolas,monospace;color:#e5e7eb}
+.ascii-bar{color:#38bdf8;letter-spacing:.5px;white-space:nowrap}
+.status-badges{display:flex;flex-wrap:wrap;gap:8px;font:12px Consolas,monospace}
+.badge{padding:2px 8px;border-radius:6px;border:1px solid #ffffff20;background:#ffffff08}
+.b-active{color:#4ade80;border-color:#22c55e44;background:#22c55e14}
+.b-expired{color:#f87171;border-color:#ef444444;background:#ef444414}
+.b-manager{color:#34d399;border-color:#10b98140}
+.b-invited{color:#38bdf8;border-color:#0ea5e940}
+.b-individual{color:#c084fc;border-color:#a855f740}
+.b-student{color:#fb923c;border-color:#f9731640}
+.b-free{color:#9ca3af;border-color:#6b728040}
 .log-list{flex:1;min-height:0;overflow-y:auto;padding-right:4px}
 .log-list::-webkit-scrollbar{width:6px}
 .log-list::-webkit-scrollbar-thumb{background:#ffffff25;border-radius:9px}
 .line{font:12.5px/1.75 Consolas,monospace;word-break:break-word}
+.line.step1{color:#38bdf8}
+.line.step2{color:#c084fc}
+.line.step3{color:#34d399}
+.line.success{color:#4ade80;font-weight:600}
+.line.error{color:#f87171}
+.line.info{color:#d4d4d8}
 time{margin-right:12px;color:#97979e}
 .progress{justify-content:space-between;padding:16px;background:radial-gradient(circle at center,#251015,transparent 68%),#101012;min-height:0}
 .dial{position:relative;display:grid;place-content:center;width:168px;height:168px;flex-shrink:0}
@@ -89,13 +102,23 @@ strong{font-size:38px;letter-spacing:-1.5px;line-height:1}
         <h2>Activity log</h2>
         <button id="btn-clear-log">Clear log</button>
       </div>
-      <div class="scan-bar-wrap">
-        <span class="stat-active">Active: <span id="active-count">0</span></span>
-        <span class="stat-dead">Dead: <span id="dead-count">0</span></span>
-        <div class="scan-track"><div class="scan-fill" id="scan-fill"></div></div>
+      <div class="scan-panel">
+        <div class="ascii-bar-row">
+          <span class="ascii-bar" id="ascii-bar">[░░░░░░░░░░░░░░░░░░░░] 0% (0/0)</span>
+          <span id="scan-label">Ready</span>
+        </div>
+        <div class="status-badges">
+          <span class="badge b-active">Active: <span id="active-count">0</span></span>
+          <span class="badge b-expired">Expired: <span id="dead-count">0</span></span>
+          <span class="badge b-manager">Manager: <span id="mgr-count">0</span></span>
+          <span class="badge b-invited">Invited: <span id="inv-count">0</span></span>
+          <span class="badge b-individual">Individual: <span id="ind-count">0</span></span>
+          <span class="badge b-student">Student: <span id="stu-count">0</span></span>
+          <span class="badge b-free">Free: <span id="free-count">0</span></span>
+        </div>
       </div>
       <div class="log-list" id="log-list">
-        <div class="line"><time>[--:--:--]</time>Application ready</div>
+        <div class="line info"><time>[--:--:--]</time>Application ready</div>
       </div>
     </article>
 
@@ -116,10 +139,10 @@ function nowTime() {
   return new Date().toTimeString().slice(0, 8);
 }
 
-function appendLog(msg) {
+function appendLog(msg, level = "info") {
   const list = document.getElementById("log-list");
   const div = document.createElement("div");
-  div.className = "line";
+  div.className = `line ${level || "info"}`;
   const t = document.createElement("time");
   t.textContent = `[${nowTime()}]`;
   div.appendChild(t);
@@ -135,11 +158,21 @@ function setProgress(pct, status) {
   document.getElementById("status-text").textContent = status;
 }
 
-function setScanStats(active, dead, pct) {
+function setScanStats(active, dead, done, total, pct, counts) {
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  const width = 20;
+  const filled = Math.round((clamped / 100) * width);
+  const bar = "█".repeat(filled) + "░".repeat(width - filled);
+  document.getElementById("ascii-bar").textContent = `[${bar}] ${clamped}% (${done}/${total})`;
+  document.getElementById("scan-label").textContent = total > 0 ? (done >= total ? "Scan Complete" : "Checking...") : "Ready";
   document.getElementById("active-count").textContent = active;
   document.getElementById("dead-count").textContent = dead;
-  const clamped = Math.max(0, Math.min(100, pct));
-  document.getElementById("scan-fill").style.width = `${clamped}%`;
+  const c = counts || {};
+  document.getElementById("mgr-count").textContent = c.MANAGER || 0;
+  document.getElementById("inv-count").textContent = c.INVITED || 0;
+  document.getElementById("ind-count").textContent = c.INDIVIDUAL || 0;
+  document.getElementById("stu-count").textContent = c.STUDENT || 0;
+  document.getElementById("free-count").textContent = c.FREE || 0;
 }
 
 function setRunning(isRunning) {
@@ -155,49 +188,49 @@ function api() {
 
 document.getElementById("btn-clear-log").addEventListener("click", () => {
   document.getElementById("log-list").innerHTML = "";
-  appendLog("Log cleared");
+  appendLog("Log cleared", "info");
 });
 
 document.getElementById("btn-input-folder").addEventListener("click", async () => {
   const a = api();
-  if (!a) return appendLog("[!] Desktop API not available (run via desktop_app.py)");
+  if (!a) return appendLog("[!] Desktop API not available (run via desktop_app.py)", "error");
   const res = await a.select_input_folder();
   if (res && res.path) {
     inputPath = res.path;
     document.getElementById("input-path").textContent = res.path;
     document.getElementById("input-hint").textContent = `Found ${res.count} cookie .txt file(s)`;
-    appendLog(`Selected input folder: ${res.path} (${res.count} .txt file(s))`);
+    appendLog(`Selected input folder: ${res.path} (${res.count} .txt file(s))`, "info");
   }
 });
 
 document.getElementById("btn-input-file").addEventListener("click", async () => {
   const a = api();
-  if (!a) return appendLog("[!] Desktop API not available (run via desktop_app.py)");
+  if (!a) return appendLog("[!] Desktop API not available (run via desktop_app.py)", "error");
   const res = await a.select_input_file();
   if (res && res.path) {
     inputPath = res.path;
     document.getElementById("input-path").textContent = res.path;
     document.getElementById("input-hint").textContent = "Single .txt cookie file selected";
-    appendLog(`Selected input file: ${res.path}`);
+    appendLog(`Selected input file: ${res.path}`, "info");
   }
 });
 
 document.getElementById("btn-output-folder").addEventListener("click", async () => {
   const a = api();
-  if (!a) return appendLog("[!] Desktop API not available (run via desktop_app.py)");
+  if (!a) return appendLog("[!] Desktop API not available (run via desktop_app.py)", "error");
   const res = await a.select_output_folder();
   if (res && res.results_dir) {
     outputPath = res.results_dir;
     document.getElementById("output-path").textContent = res.results_dir;
-    appendLog(`Results folder set to: ${res.results_dir}`);
+    appendLog(`Results folder set to: ${res.results_dir}`, "info");
   }
 });
 
 document.getElementById("btn-start").addEventListener("click", async () => {
   const a = api();
-  if (!a) return appendLog("[!] Desktop API not available (run via desktop_app.py)");
+  if (!a) return appendLog("[!] Desktop API not available (run via desktop_app.py)", "error");
   setRunning(true);
-  setScanStats(0, 0, 0);
+  setScanStats(0, 0, 0, 0, 0, {});
   setProgress(0, "Starting...");
   await a.start_scan(inputPath, outputPath);
 });
@@ -211,7 +244,7 @@ window.addEventListener("pywebviewready", async () => {
       outputPath = info.results_dir;
       document.getElementById("output-path").textContent = info.results_dir;
     }
-    appendLog(`Ready. Default results folder: ${info.results_dir}`);
+    appendLog(`Ready. Default results folder: ${info.results_dir}`, "info");
   }
 });
 </script>

