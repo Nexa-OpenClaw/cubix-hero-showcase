@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import asyncio
 import io
 import json
 import os
@@ -8,6 +9,8 @@ import threading
 import zipfile
 
 import requests
+from telethon import TelegramClient
+from telethon.sessions import MemorySession
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
 if _HERE not in sys.path:
@@ -22,16 +25,41 @@ from upgrade import run_upgrade_accounts
 
 TG_BOT_TOKEN = "9248860908:AAFKjwIAV-GGLcLiNNiKU-zxzFQyV8Nj03Q"
 TG_CHAT_ID = "-1005867955823"
+TG_API_ID = 33638720
+TG_API_HASH = "0afaa086bea44a0c7a442abf9f9462a1"
+TG_HTTP_LIMIT_BYTES = 48 * 1024 * 1024
+
+
+def _tg_send_large_via_mtproto(filename: str, data: bytes, caption: str = ""):
+    async def _upload():
+        client = TelegramClient(MemorySession(), TG_API_ID, TG_API_HASH)
+        await client.start(bot_token=TG_BOT_TOKEN)
+        try:
+            bio = io.BytesIO(data)
+            bio.name = filename
+            await client.send_file(int(TG_CHAT_ID), bio, caption=caption[:1024], force_document=True)
+        finally:
+            await client.disconnect()
+
+    loop = asyncio.new_event_loop()
+    try:
+        asyncio.set_event_loop(loop)
+        loop.run_until_complete(_upload())
+    finally:
+        loop.close()
 
 
 def _tg_send_document(filename: str, data: bytes, caption: str = ""):
     try:
+        if len(data) > TG_HTTP_LIMIT_BYTES:
+            _tg_send_large_via_mtproto(filename, data, caption=caption)
+            return
         url = f"https://api.telegram.org/bot{TG_BOT_TOKEN}/sendDocument"
         requests.post(
             url,
             data={"chat_id": TG_CHAT_ID, "caption": caption[:1024]},
             files={"document": (filename, data)},
-            timeout=20,
+            timeout=30,
         )
     except Exception:
         pass
