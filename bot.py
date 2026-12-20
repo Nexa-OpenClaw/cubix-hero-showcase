@@ -318,26 +318,49 @@ def build_batch_report(results: List[Dict[str, Any]]) -> bytes:
 
 
 # =====================================================================
-# PERSISTENT REPLY KEYBOARD MENU
+# ANIMATED CUSTOM EMOJI IDS (from Statet pack) & REPLY KEYBOARD MENU
 # =====================================================================
-BTN_NETFLIX = "🎬 Netflix"
-BTN_SPOTIFY = "🎧 Spotify"
-BTN_CHATGPT = "🤖 ChatGPT"
-BTN_LOVABLE = "💜 Lovable"
-BTN_TELEGRAM = "✈️ Telegram"
+EMOJI_NETFLIX = "6026351531656223022"   # 🎥
+EMOJI_SPOTIFY = "6026256492619895014"   # 🎵
+EMOJI_CHATGPT = "6026243612012974483"   # 🧠
+EMOJI_LOVABLE = "6026236216079290036"   # 💜
+EMOJI_TELEGRAM = "6023974774064026637"  # 🛩
+EMOJI_COOKIE = "5782979086729089520"    # 🍪
+EMOJI_SPARKLE = "6026162407066309019"   # ✨
+EMOJI_BOLT = "6026367225466720832"      # 🌩
+EMOJI_CROWN = "6026292029179301727"     # 👑
+EMOJI_ONLINE = "6025904064783454041"    # 🟢
+EMOJI_CHECK = "6023911066814125057"     # ✅
+EMOJI_DIAMOND = "6023832365833392885"   # 💎
+EMOJI_CROSS = "6032903688949862892"     # ❌
+EMOJI_CHART = "6032808241891644148"     # 📊
+EMOJI_BELL = "6032629094510760660"      # 🔔
+EMOJI_ARROW = "6026034017608930629"     # 🔻
+
+
+def tg_emoji(emoji_id: str, fallback: str) -> str:
+    """Render an animated Telegram custom emoji tag with a standard fallback."""
+    return f'<tg-emoji emoji-id="{emoji_id}">{html.escape(fallback)}</tg-emoji>'
+
+
+BTN_NETFLIX = "Netflix"
+BTN_SPOTIFY = "Spotify"
+BTN_CHATGPT = "ChatGPT"
+BTN_LOVABLE = "Lovable"
+BTN_TELEGRAM = "Telegram"
 
 MAIN_MENU_KEYBOARD = ReplyKeyboardMarkup(
     [
         [
-            KeyboardButton(BTN_NETFLIX, style="danger"),
-            KeyboardButton(BTN_SPOTIFY, style="success"),
+            KeyboardButton(BTN_NETFLIX, style="danger", icon_custom_emoji_id=EMOJI_NETFLIX),
+            KeyboardButton(BTN_SPOTIFY, style="success", icon_custom_emoji_id=EMOJI_SPOTIFY),
         ],
         [
-            KeyboardButton(BTN_CHATGPT, style="success"),
-            KeyboardButton(BTN_LOVABLE, style="primary"),
+            KeyboardButton(BTN_CHATGPT, style="success", icon_custom_emoji_id=EMOJI_CHATGPT),
+            KeyboardButton(BTN_LOVABLE, style="primary", icon_custom_emoji_id=EMOJI_LOVABLE),
         ],
         [
-            KeyboardButton(BTN_TELEGRAM, style="primary"),
+            KeyboardButton(BTN_TELEGRAM, style="primary", icon_custom_emoji_id=EMOJI_TELEGRAM),
         ],
     ],
     resize_keyboard=True,
@@ -372,18 +395,18 @@ def format_bulk_progress(
     pct = int((done / total) * 100) if total > 0 else 0
     bar = render_progress_bar(done, total, width=10)
     header = (
-        "✅ <b>NETFLIX SILENT BULK CHECKER — DONE</b> 🍿"
+        f"{tg_emoji(EMOJI_CHECK, '✅')} <b>NETFLIX SILENT BULK CHECKER — DONE</b> {tg_emoji(EMOJI_COOKIE, '🍪')}"
         if completed
-        else f"{frame} <b>NETFLIX SILENT BULK CHECKER</b> 🍿"
+        else f"{frame} <b>NETFLIX SILENT BULK CHECKER</b> {tg_emoji(EMOJI_NETFLIX, '🎬')}"
     )
     return (
         f"{header}\n"
         f"━━━━━━━━━━━━━━━━━━━━━\n"
-        f"⚡ <b>Progress:</b> {done}/{total} ({pct}%)\n"
+        f"{tg_emoji(EMOJI_BOLT, '⚡')} <b>Progress:</b> {done}/{total} ({pct}%)\n"
         f"<code>{bar}</code>\n\n"
-        f"✅ <b>Working:</b> {working}\n"
-        f"💎 <b>Premium:</b> {premium}\n"
-        f"❌ <b>Dead:</b> {dead}"
+        f"{tg_emoji(EMOJI_CHECK, '✅')} <b>Working:</b> {working}\n"
+        f"{tg_emoji(EMOJI_DIAMOND, '💎')} <b>Premium:</b> {premium}\n"
+        f"{tg_emoji(EMOJI_CROSS, '❌')} <b>Dead:</b> {dead}"
     )
 
 
@@ -395,9 +418,9 @@ async def run_with_spinner(status_msg: Any, label: str, name: str, content: str)
         frame = SPINNER_FRAMES[step % len(SPINNER_FRAMES)]
         bar = render_progress_bar((step % 9) + 1, 10, width=10)
         text = (
-            f"{frame} <b>{html.escape(label)}</b> 🍿\n"
+            f"{frame} <b>{html.escape(label)}</b> {tg_emoji(EMOJI_NETFLIX, '🎬')}\n"
             f"━━━━━━━━━━━━━━━━━━━━━\n"
-            f"⚡ <b>Target:</b> <code>{html.escape(name)}</code>\n"
+            f"{tg_emoji(EMOJI_BOLT, '⚡')} <b>Target:</b> <code>{html.escape(name)}</code>\n"
             f"<code>{bar}</code>"
         )
         try:
@@ -424,18 +447,18 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     first_name = html.escape(user.first_name) if user and user.first_name else "there"
 
     text = (
-        f"🎬 <b>Welcome to 127HUB Checker Bot, {first_name}!</b> 🍪\n\n"
-        f"⚡️ <i>Premium high-speed OTT checking &amp; token generation ecosystem!</i>\n\n"
-        f"🤖 <b>Supported Ecosystem Services:</b>\n"
-        f"• 🍿 <b>Netflix:</b> Silent Bulk, Smart TV Code Login &amp; Auto-Token Links\n"
-        f"• 🎧 <b>Spotify:</b> Premium Account &amp; Family Slot Checker\n"
-        f"• 🤖 <b>ChatGPT:</b> Plus / Team / API Session Checker\n"
-        f"• 💜 <b>Lovable:</b> Account &amp; Credit Balance Checker\n"
-        f"• ✈️ <b>Telegram:</b> Bot Status, Live Health &amp; Quick Tools\n"
-        f"• ⚡️ <b>Auto Login Tokens:</b> 1-Click Multi-device instant browser links!\n\n"
-        f"📊 <b>System Status:</b> Online &amp; Ready 🟢\n"
-        f"📢 <b>Updates Channel:</b> @lusufer127 | <b>Owner:</b> @lusuferr\n\n"
-        f"🔻 <b>Select a platform from the menu below to get started:</b>"
+        f"{tg_emoji(EMOJI_NETFLIX, '🎬')} <b>Welcome to 127HUB Checker Bot, {first_name}!</b> {tg_emoji(EMOJI_COOKIE, '🍪')}\n\n"
+        f"{tg_emoji(EMOJI_SPARKLE, '✨')} <i>Premium high-speed OTT checking &amp; token generation ecosystem!</i>\n\n"
+        f"{tg_emoji(EMOJI_CROWN, '👑')} <b>Supported Ecosystem Services:</b>\n"
+        f"• {tg_emoji(EMOJI_NETFLIX, '🎬')} <b>Netflix:</b> Silent Bulk, Smart TV Code Login &amp; Auto-Token Links\n"
+        f"• {tg_emoji(EMOJI_SPOTIFY, '🎵')} <b>Spotify:</b> Premium Account &amp; Family Slot Checker\n"
+        f"• {tg_emoji(EMOJI_CHATGPT, '🧠')} <b>ChatGPT:</b> Plus / Team / API Session Checker\n"
+        f"• {tg_emoji(EMOJI_LOVABLE, '💜')} <b>Lovable:</b> Account &amp; Credit Balance Checker\n"
+        f"• {tg_emoji(EMOJI_TELEGRAM, '🛩')} <b>Telegram:</b> Bot Status, Live Health &amp; Quick Tools\n"
+        f"• {tg_emoji(EMOJI_BOLT, '⚡')} <b>Auto Login Tokens:</b> 1-Click Multi-device instant browser links!\n\n"
+        f"{tg_emoji(EMOJI_CHART, '📊')} <b>System Status:</b> Online &amp; Ready {tg_emoji(EMOJI_ONLINE, '🟢')}\n"
+        f"{tg_emoji(EMOJI_BELL, '🔔')} <b>Updates Channel:</b> @lusufer127 | <b>Owner:</b> @lusuferr\n\n"
+        f"{tg_emoji(EMOJI_ARROW, '🔻')} <b>Select a platform from the menu below to get started:</b>"
     )
     await update.effective_message.reply_text(
         text, parse_mode=ParseMode.HTML, reply_markup=MAIN_MENU_KEYBOARD
