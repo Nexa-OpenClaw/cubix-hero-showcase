@@ -345,6 +345,73 @@ MAIN_MENU_KEYBOARD = ReplyKeyboardMarkup(
 
 
 # =====================================================================
+# ANIMATED PROGRESS & WELCOME HELPERS
+# =====================================================================
+SPINNER_FRAMES = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"]
+
+
+def render_progress_bar(done: int, total: int, width: int = 10) -> str:
+    """Render an ASCII block progress bar like [███░░░░░░░]."""
+    if total <= 0:
+        return "[" + ("░" * width) + "]"
+    filled = max(0, min(width, int((done / total) * width)))
+    return "[" + ("█" * filled) + ("░" * (width - filled)) + "]"
+
+
+def format_bulk_progress(
+    frame: str,
+    done: int,
+    total: int,
+    working: int,
+    premium: int,
+    dead: int,
+    completed: bool = False,
+) -> str:
+    """Format the animated bulk-checker progress card."""
+    pct = int((done / total) * 100) if total > 0 else 0
+    bar = render_progress_bar(done, total, width=10)
+    header = (
+        "✅ <b>NETFLIX SILENT BULK CHECKER — DONE</b> 🍿"
+        if completed
+        else f"{frame} <b>NETFLIX SILENT BULK CHECKER</b> 🍿"
+    )
+    return (
+        f"{header}\n"
+        f"━━━━━━━━━━━━━━━━━━━━━\n"
+        f"⚡ <b>Progress:</b> {done}/{total} ({pct}%)\n"
+        f"<code>{bar}</code>\n\n"
+        f"✅ <b>Working:</b> {working}\n"
+        f"💎 <b>Premium:</b> {premium}\n"
+        f"❌ <b>Dead:</b> {dead}"
+    )
+
+
+async def run_with_spinner(status_msg: Any, label: str, name: str, content: str) -> Dict[str, Any]:
+    """Run check_cookie_content in a background thread while animating status_msg."""
+    task = asyncio.create_task(asyncio.to_thread(check_cookie_content, name, content))
+    step = 0
+    while not task.done():
+        frame = SPINNER_FRAMES[step % len(SPINNER_FRAMES)]
+        bar = render_progress_bar((step % 9) + 1, 10, width=10)
+        text = (
+            f"{frame} <b>{html.escape(label)}</b> 🍿\n"
+            f"━━━━━━━━━━━━━━━━━━━━━\n"
+            f"⚡ <b>Target:</b> <code>{html.escape(name)}</code>\n"
+            f"<code>{bar}</code>"
+        )
+        try:
+            await status_msg.edit_text(text, parse_mode=ParseMode.HTML)
+        except Exception:
+            pass
+        step += 1
+        try:
+            await asyncio.wait_for(asyncio.shield(task), timeout=0.8)
+        except asyncio.TimeoutError:
+            continue
+    return await task
+
+
+# =====================================================================
 # TELEGRAM HANDLERS
 # =====================================================================
 async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -352,18 +419,22 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         await update.effective_message.reply_text("⛔ You are not authorized to use this bot.")
         return
 
+    user = update.effective_user
+    first_name = html.escape(user.first_name) if user and user.first_name else "there"
+
     text = (
-        "🍿 <b>Netflix Tools Bot</b>\n\n"
-        "Send me Netflix cookies to check session status, extract account details, "
-        "and generate <b>NFToken</b> auto-login links (PC, Smart TV, Mobile).\n\n"
-        "<b>Supported inputs:</b>\n"
-        "• 📄 Upload a <code>.txt</code> or <code>.json</code> cookie file (Netscape, JSON, or <code>key=value</code>)\n"
-        "• 🗜 Upload a <code>.zip</code> archive containing multiple <code>.txt</code>/<code>.json</code> files\n"
-        "• 💬 Paste cookie text directly into chat\n\n"
-        "<b>Commands:</b>\n"
-        "/start — Show this welcome message\n"
-        "/help — Format & usage guide\n"
-        "/ping — Check if the bot is alive"
+        f"🎬 <b>Welcome to 127HUB Checker Bot, {first_name}!</b> 🍪\n\n"
+        f"⚡️ <i>Premium high-speed OTT checking &amp; token generation ecosystem!</i>\n\n"
+        f"🤖 <b>Supported Ecosystem Services:</b>\n"
+        f"• 🍿 <b>Netflix:</b> Silent Bulk, Smart TV Code Login &amp; Auto-Token Links\n"
+        f"• 🎧 <b>Spotify:</b> Premium Account &amp; Family Slot Checker\n"
+        f"• 🤖 <b>ChatGPT:</b> Plus / Team / API Session Checker\n"
+        f"• 💜 <b>Lovable:</b> Account &amp; Credit Balance Checker\n"
+        f"• ✈️ <b>Telegram:</b> Bot Status, Live Health &amp; Quick Tools\n"
+        f"• ⚡️ <b>Auto Login Tokens:</b> 1-Click Multi-device instant browser links!\n\n"
+        f"📊 <b>System Status:</b> Online &amp; Ready 🟢\n"
+        f"📢 <b>Updates Channel:</b> @lusufer127 | <b>Owner:</b> @lusuferr\n\n"
+        f"🔻 <b>Select a platform from the menu below to get started:</b>"
     )
     await update.effective_message.reply_text(
         text, parse_mode=ParseMode.HTML, reply_markup=MAIN_MENU_KEYBOARD
@@ -420,7 +491,13 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         )
         return
 
-    status_msg = await message.reply_text(f"⏳ Downloading & checking <code>{html.escape(filename)}</code>...", parse_mode=ParseMode.HTML)
+    status_msg = await message.reply_text(
+        f"{SPINNER_FRAMES[0]} <b>NETFLIX SILENT CHECKER</b> 🍿\n"
+        f"━━━━━━━━━━━━━━━━━━━━━\n"
+        f"⚡ <b>Target:</b> <code>{html.escape(filename)}</code>\n"
+        f"<code>{render_progress_bar(1, 10)}</code>",
+        parse_mode=ParseMode.HTML,
+    )
 
     tg_file = await doc.get_file()
     buf = io.BytesIO()
@@ -432,7 +509,7 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         return
 
     content = raw_bytes.decode("utf-8-sig", errors="replace")
-    result = await asyncio.to_thread(check_cookie_content, filename, content)
+    result = await run_with_spinner(status_msg, "NETFLIX SILENT CHECKER", filename, content)
     reply_text, keyboard = format_result_message(result)
     await status_msg.edit_text(
         reply_text,
@@ -472,14 +549,23 @@ async def _process_zip_upload(status_msg: Any, message: Any, filename: str, raw_
 
     total = len(entries)
     results: List[Dict[str, Any]] = []
-    alive_count = 0
+    working_count = 0
+    premium_count = 0
     dead_count = 0
 
     for idx, (entry_name, content) in enumerate(entries, 1):
-        if idx == 1 or idx % 5 == 0 or idx == total:
+        frame = SPINNER_FRAMES[(idx - 1) % len(SPINNER_FRAMES)]
+        if idx == 1 or idx % 2 == 0 or idx == total:
             try:
                 await status_msg.edit_text(
-                    f"⏳ Batch checking <code>{html.escape(filename)}</code>: {idx}/{total}...",
+                    format_bulk_progress(
+                        frame=frame,
+                        done=idx - 1,
+                        total=total,
+                        working=working_count,
+                        premium=premium_count,
+                        dead=dead_count,
+                    ),
                     parse_mode=ParseMode.HTML,
                 )
             except Exception:
@@ -488,7 +574,11 @@ async def _process_zip_upload(status_msg: Any, message: Any, filename: str, raw_
         res = await asyncio.to_thread(check_cookie_content, entry_name, content)
         results.append(res)
         if res["active"]:
-            alive_count += 1
+            working_count += 1
+            info = res.get("info") or {}
+            plan_str = f"{info.get('plan_name', '')} {info.get('quality', '')}".lower()
+            if "premium" in plan_str or "4k" in plan_str or "ultra" in plan_str:
+                premium_count += 1
             msg_text, keyboard = format_result_message(res)
             await message.reply_text(
                 msg_text,
@@ -499,14 +589,18 @@ async def _process_zip_upload(status_msg: Any, message: Any, filename: str, raw_
         else:
             dead_count += 1
 
-    summary = (
-        f"📊 <b>Batch Scan Complete</b>\n"
-        f"🗜 <b>Archive:</b> <code>{html.escape(filename)}</code>\n"
-        f"📦 <b>Checked:</b> {total}\n"
-        f"🟢 <b>Active:</b> {alive_count}\n"
-        f"🔴 <b>Dead:</b> {dead_count}"
+    await status_msg.edit_text(
+        format_bulk_progress(
+            frame="✅",
+            done=total,
+            total=total,
+            working=working_count,
+            premium=premium_count,
+            dead=dead_count,
+            completed=True,
+        ),
+        parse_mode=ParseMode.HTML,
     )
-    await status_msg.edit_text(summary, parse_mode=ParseMode.HTML)
 
     report_bytes = build_batch_report(results)
     report_io = io.BytesIO(report_bytes)
@@ -567,8 +661,14 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         )
         return
 
-    status_msg = await message.reply_text("⏳ Checking pasted cookies...")
-    result = await asyncio.to_thread(check_cookie_content, "pasted_cookies.txt", text)
+    status_msg = await message.reply_text(
+        f"{SPINNER_FRAMES[0]} <b>NETFLIX SILENT CHECKER</b> 🍿\n"
+        f"━━━━━━━━━━━━━━━━━━━━━\n"
+        f"⚡ <b>Target:</b> <code>pasted_cookies.txt</code>\n"
+        f"<code>{render_progress_bar(1, 10)}</code>",
+        parse_mode=ParseMode.HTML,
+    )
+    result = await run_with_spinner(status_msg, "NETFLIX SILENT CHECKER", "pasted_cookies.txt", text)
     reply_text, keyboard = format_result_message(result)
     await status_msg.edit_text(
         reply_text,
