@@ -12,6 +12,7 @@ import io
 import json
 import logging
 import os
+import re
 import threading
 import time
 import urllib.request
@@ -650,6 +651,40 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             parse_mode=ParseMode.HTML,
             reply_markup=MAIN_MENU_KEYBOARD,
         )
+        return
+
+    # Extract custom_emoji IDs if the user sent animated/custom emojis
+    custom_entities = [
+        e for e in (message.entities or []) if e.type == "custom_emoji" and e.custom_emoji_id
+    ]
+    if custom_entities:
+        lines = ["✨ <b>Detected Custom Emoji IDs:</b>", ""]
+        for ent in custom_entities:
+            glyph = text[ent.offset : ent.offset + ent.length] or "⭐️"
+            eid = html.escape(ent.custom_emoji_id)
+            lines.append(
+                f"<tg-emoji emoji-id=\"{eid}\">{html.escape(glyph)}</tg-emoji> → <code>{eid}</code>"
+            )
+        await message.reply_text("\n".join(lines), parse_mode=ParseMode.HTML)
+        return
+
+    # Extract custom_emoji IDs from a t.me/addemoji/<pack> link
+    pack_match = re.search(r"t\.me/addemoji/([A-Za-z0-9_]+)", text)
+    if pack_match:
+        pack_name = pack_match.group(1)
+        try:
+            sticker_set = await context.bot.get_sticker_set(pack_name)
+            lines = [f"📦 <b>Emoji Pack:</b> <code>{html.escape(pack_name)}</code>", ""]
+            for s in sticker_set.stickers[:40]:
+                if s.custom_emoji_id:
+                    glyph = html.escape(s.emoji or "⭐️")
+                    eid = html.escape(s.custom_emoji_id)
+                    lines.append(f"<tg-emoji emoji-id=\"{eid}\">{glyph}</tg-emoji> → <code>{eid}</code>")
+            if len(sticker_set.stickers) > 40:
+                lines.append(f"\n<i>...and {len(sticker_set.stickers) - 40} more</i>")
+            await message.reply_text("\n".join(lines), parse_mode=ParseMode.HTML)
+        except Exception as exc:
+            await message.reply_text(f"❌ Could not read pack <code>{html.escape(pack_name)}</code>: {html.escape(str(exc))}", parse_mode=ParseMode.HTML)
         return
 
     cookies = parse_cookies(text)
