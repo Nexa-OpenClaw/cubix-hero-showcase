@@ -56,13 +56,11 @@ if _SCRIPTS_DIR not in sys.path:
 from core import (  # noqa: E402
     DEFAULT_AVATAR,
     DEFAULT_DISPLAY_NAME,
-    FAMILY_KEYWORDS,
-    STUDENT_KEYWORDS,
     create_spotify_session,
     dedupe_accounts_by_sp_dc,
-    extract_next_data_from_html,
     parse_accounts_from_file,
 )
+from check import check_single_account  # noqa: E402
 from link_gen import generate_link_for_manager  # noqa: E402
 from remove import inspect_manager_hub, remove_member_robust  # noqa: E402
 from clean import clean_single_account, resolve_avatar_path  # noqa: E402
@@ -76,168 +74,8 @@ logging.basicConfig(
 logger = logging.getLogger("spotify-tools-bot")
 
 MAX_FILE_BYTES = 25 * 1024 * 1024  # 25 MB
-CHECK_WORKERS = int(os.environ.get("CHECK_WORKERS", "40"))
-
-_thread_local = threading.local()
-
-
-def _get_worker_session(cookies: Dict[str, Any]) -> requests.Session:
-    """Reuse a keep-alive requests.Session per worker thread to avoid repeated TLS handshakes."""
-    sess: Optional[requests.Session] = getattr(_thread_local, "session", None)
-    if sess is None:
-        sess = requests.Session()
-        adapter = HTTPAdapter(pool_connections=8, pool_maxsize=8)
-        sess.mount("https://", adapter)
-        sess.mount("http://", adapter)
-        sess.headers.update({
-            "User-Agent": (
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-                "AppleWebKit/537.36 (KHTML, like Gecko) "
-                "Chrome/124.0.0.0 Safari/537.36"
-            ),
-            "Accept-Language": "en-US,en;q=0.9",
-            "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-        })
-        _thread_local.session = sess
-
-    sess.cookies.clear()
-    for k, v in cookies.items():
-        if not k:
-            continue
-        sess.cookies.set(k, str(v), domain=".spotify.com")
-        sess.cookies.set(k, str(v), domain="spotify.com")
-    return sess
-
-
-def fast_check_single_account(account_idx: int, total_accounts: int, account_data: Dict[str, Any]) -> Dict[str, Any]:
-    """High-speed Spotify account check reusing per-thread TLS sessions and fast redirect short-circuit."""
-    cookies = account_data["cookies"]
-    raw_text = account_data["raw"]
-    session = _get_worker_session(cookies)
-
-    result: Dict[str, Any] = {
-        "index": account_idx,
-        "total": total_accounts,
-        "status": "UNKNOWN",
-        "source_file": account_data.get("source_file", "unknown"),
-        "email": "Unknown",
-        "country": "Unknown",
-        "plan_name": "N/A",
-        "role": "Unknown",
-        "members_count": 0,
-        "capacity": 6,
-        "available_slots": 0,
-        "raw": raw_text,
-    }
-
-    em = re.search(r"^(?:#\s*)?Email\s*:\s*([^\r\n]+)", raw_text, re.IGNORECASE | re.MULTILINE)
-    if em:
-        result["email"] = em.group(1).strip()
-    cm = re.search(r"^Country\s*:\s*([^\r\n]+)", raw_text, re.MULTILINE)
-    if cm:
-        result["country"] = cm.group(1).strip()
-
-    overview_url = "https://www.spotify.com/account/overview/"
-    try:
-        resp = session.get(overview_url, allow_redirects=False, timeout=7)
-        if resp.status_code in (301, 302, 303, 307, 308):
-            loc = resp.headers.get("Location", "")
-            if "login" in loc.lower():
-                result["status"] = "EXPIRED"
-                result["role"] = "Session expired"
-                return result
-            resp = session.get(overview_url, allow_redirects=True, timeout=7)
-    except Exception as exc:
-        result["status"] = "EXPIRED"
-        result["role"] = f"Request error: {exc}"
-        return result
-
-    if "login" in resp.url or resp.status_code != 200:
-        result["status"] = "EXPIRED"
-        result["role"] = "Session expired"
-        return result
-
-    if result["email"] == "Unknown" or result["country"] == "Unknown":
-        try:
-            resp_prof = session.get("https://www.spotify.com/api/account-settings/v1/profile", timeout=5)
-            if resp_prof.status_code == 200:
-                pdata = resp_prof.json().get("profile", {})
-                if pdata.get("email"):
-                    result["email"] = pdata.get("email")
-                if pdata.get("country"):
-                    result["country"] = str(pdata.get("country")).upper()
-        except Exception:
-            pass
-
-    plan_card = None
-    shortcuts: List[Dict[str, Any]] = []
-    next_data = extract_next_data_from_html(resp.text)
-    if next_data:
-        try:
-            pdata = next_data.get("props", {}).get("pageProps", {})
-            widgets = pdata.get("dynamicWidgets", {})
-            cards = widgets.get("PlanCard", [])
-            shortcuts = widgets.get("Shortcut", [])
-            if cards:
-                plan_card = cards[0].get("props", {})
-        except Exception:
-            pass
-
-    if not plan_card:
-        result["status"] = "EXPIRED"
-        result["role"] = "No subscription card found"
-        return result
-
-    result["plan_name"] = plan_card.get("planName") or "Premium"
-    desc = plan_card.get("description") or ""
-    sub_desc = plan_card.get("subDescription") or ""
-    facepile = plan_card.get("facePile") or {}
-    members = facepile.get("members") or []
-    cap = int(facepile.get("maxCapacity", 6) or 6)
-
-    result["members_count"] = len(members)
-    result["capacity"] = cap
-    result["available_slots"] = max(0, cap - len(members))
-
-    plan_lower = result["plan_name"].lower()
-    if "free" in plan_lower:
-        result["status"] = "FREE"
-        result["role"] = "Spotify Free"
-        return result
-
-    if any(k in plan_lower for k in STUDENT_KEYWORDS):
-        result["status"] = "STUDENT"
-        result["role"] = "Premium Student"
-        return result
-
-    if any(k in plan_lower for k in FAMILY_KEYWORDS):
-        desc_lower = desc.lower()
-        has_member_kw = any(k in desc_lower for k in ["member", "üye", "miembro", "membre", "mitglied"])
-        if has_member_kw:
-            is_mgr = False
-        elif (
-            "manager" in desc_lower
-            or "yöneticisisin" in desc_lower
-            or "gestor" in desc_lower
-            or bool(sub_desc)
-            or any("card" in s.get("id", "").lower() or "payment" in s.get("id", "").lower() for s in shortcuts)
-            or any(k in desc_lower for k in ["next bill", "bill is", "rechnung", "fatura", "cobro", "prochain"])
-        ):
-            is_mgr = True
-        else:
-            is_mgr = False
-
-        if is_mgr:
-            result["status"] = "MANAGER"
-            result["role"] = "Family Plan Manager (Admin)"
-        else:
-            result["status"] = "INVITED"
-            result["role"] = "Invited Family Member"
-        return result
-
-    result["status"] = "INDIVIDUAL"
-    result["role"] = result["plan_name"]
-    return result
+CHECK_WORKERS = int(os.environ.get("CHECK_WORKERS", "25"))
+ACTIVE_SCANS: Dict[int, threading.Event] = {}
 
 ACTIVE_STATUSES = ("MANAGER", "INVITED", "INDIVIDUAL", "STUDENT", "FREE")
 PREMIUM_STATUSES = ("MANAGER", "INVITED", "INDIVIDUAL", "STUDENT")
@@ -441,7 +279,8 @@ def format_live_progress(
         f"👑 <b>Premium:</b> {premium}\n"
         f"🆓 <b>Free:</b> {free_cnt}\n"
         f"❌ <b>Dead / Expired:</b> {dead_cnt}\n"
-        f"━━━━━━━━━━━━━━━━━━━━━"
+        f"━━━━━━━━━━━━━━━━━━━━━\n"
+        f"<i>Send /stop to cancel</i>"
     )
 
 
@@ -471,7 +310,8 @@ def format_final_summary(
         f"👑 <b>Premium:</b> {premium}\n"
         f"🆓 <b>Free:</b> {free_cnt}\n"
         f"❌ <b>Dead / Expired:</b> {dead_cnt}\n"
-        f"━━━━━━━━━━━━━━━━━━━━━"
+        f"━━━━━━━━━━━━━━━━━━━━━\n"
+        f"<i>Send /stop to cancel</i>"
     )
 
 
@@ -592,6 +432,19 @@ async def cmd_ping(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.effective_message.reply_text("🏓 Pong! Spotify Tools Bot is online.")
 
 
+async def cmd_stop(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_authorized(update):
+        await update.effective_message.reply_text("⛔ You are not authorized to use this bot.")
+        return
+    chat_id = update.effective_chat.id if update.effective_chat else 0
+    ev = ACTIVE_SCANS.get(chat_id)
+    if ev and not ev.is_set():
+        ev.set()
+        await update.effective_message.reply_text("🛑 Stopping current scan... wrapping up checked accounts.")
+    else:
+        await update.effective_message.reply_text("ℹ️ No active scan is running right now.")
+
+
 async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not is_authorized(update):
         await update.effective_message.reply_text("⛔ You are not authorized to use this bot.")
@@ -647,14 +500,21 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     lock = threading.Lock()
     start_ts = time.monotonic()
 
+    chat_id = update.effective_chat.id if update.effective_chat else 0
+    cancel_event = threading.Event()
+    ACTIVE_SCANS[chat_id] = cancel_event
+
     def _run_batch() -> None:
         nonlocal done
-        with ThreadPoolExecutor(max_workers=CHECK_WORKERS) as executor:
-            futures = [
-                executor.submit(fast_check_single_account, idx, total, acc)
-                for idx, acc in enumerate(accounts, 1)
-            ]
+        executor = ThreadPoolExecutor(max_workers=CHECK_WORKERS)
+        futures = [
+            executor.submit(check_single_account, idx, total, acc)
+            for idx, acc in enumerate(accounts, 1)
+        ]
+        try:
             for fut in as_completed(futures):
+                if cancel_event.is_set():
+                    break
                 res = fut.result()
                 st = res.get("status", "EXPIRED")
                 if st not in counts:
@@ -663,29 +523,39 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                     results.append(res)
                     counts[st] += 1
                     done += 1
+        finally:
+            executor.shutdown(wait=False, cancel_futures=True)
 
     scan_task = asyncio.create_task(asyncio.to_thread(_run_batch))
 
-    while not scan_task.done():
-        with lock:
-            snap_done = done
-            snap_counts = dict(counts)
-        elapsed = max(0.01, time.monotonic() - start_ts)
-        speed = snap_done / elapsed
-        try:
-            await progress_msg.edit_text(
-                format_live_progress(snap_done, total, speed, snap_counts),
-                parse_mode=ParseMode.HTML,
-            )
-        except Exception:
-            pass
-        try:
-            await asyncio.wait_for(asyncio.shield(scan_task), timeout=1.5)
-        except asyncio.TimeoutError:
-            continue
+    try:
+        while not scan_task.done():
+            if cancel_event.is_set():
+                break
+            with lock:
+                snap_done = done
+                snap_counts = dict(counts)
+            elapsed = max(0.01, time.monotonic() - start_ts)
+            speed = snap_done / elapsed
+            try:
+                await progress_msg.edit_text(
+                    format_live_progress(snap_done, total, speed, snap_counts),
+                    parse_mode=ParseMode.HTML,
+                )
+            except Exception:
+                pass
+            try:
+                await asyncio.wait_for(asyncio.shield(scan_task), timeout=1.5)
+            except asyncio.TimeoutError:
+                continue
 
-    await scan_task
+        if not cancel_event.is_set():
+            await scan_task
+    finally:
+        ACTIVE_SCANS.pop(chat_id, None)
+
     total_elapsed = max(0.01, time.monotonic() - start_ts)
+    checked_total = done if cancel_event.is_set() else total
 
     # Save active results into user_data for post-scan actions
     active_results = [r for r in results if r.get("status") in ACTIVE_STATUSES]
@@ -714,7 +584,9 @@ async def handle_document(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
     except Exception:
         pass
 
-    summary_caption = format_final_summary(filename, total, total_elapsed, counts)
+    summary_caption = format_final_summary(filename, checked_total, total_elapsed, counts)
+    if cancel_event.is_set():
+        summary_caption = "🛑 <b>SCAN STOPPED BY USER</b>\n" + summary_caption
     zip_bytes = build_active_zip(results)
 
     if zip_bytes:
@@ -963,6 +835,7 @@ def main() -> None:
     app.add_handler(CommandHandler("start", cmd_start))
     app.add_handler(CommandHandler("help", cmd_help))
     app.add_handler(CommandHandler("ping", cmd_ping))
+    app.add_handler(CommandHandler("stop", cmd_stop))
     for cmd_name in ("linkgen", "remove", "clean", "upgrade", "dead"):
         app.add_handler(CommandHandler(cmd_name, cmd_action))
     app.add_handler(CallbackQueryHandler(handle_action_callback, pattern=r"^act:"))
