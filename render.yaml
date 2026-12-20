@@ -1,0 +1,11 @@
+services:
+  - type: web
+    name: spotify-tools-tg-bot
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: ALLOWED_USERS
+        value: ""
