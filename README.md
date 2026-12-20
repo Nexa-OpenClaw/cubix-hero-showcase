@@ -64,3 +64,30 @@ Results are automatically appended inside `results/`:
 | `results/alive.txt` | Full account details, plan, billing, extra slots, and profiles for active cookies |
 | `results/dead.txt` | Timestamped log of invalid, expired, or unreadable cookie files |
 | `results/links.txt` | Full untruncated PC, Smart TV, and Mobile auto-login links with expiry |
+
+---
+
+## 🤖 Telegram Bot (Render Hosting Ready)
+
+`bot.py` wraps the checker, account extractor, and NFToken link generator into a Telegram bot with a built-in HTTP health-check server (`/` and `/health` on `$PORT`) so it runs smoothly on **Render Free Web Services**.
+
+### Bot Features
+- Send a `.txt` / `.json` cookie file or paste cookie text directly in chat.
+- Upload a `.zip` archive (up to 50 cookie files) for batch checking + downloadable report.
+- Returns account info, plan/billing/profiles, and 1-click inline URL buttons for PC, Smart TV, and Mobile auto-login.
+- Optional `ALLOWED_USERS` restriction by Telegram user ID.
+
+### Deploy to Render
+1. Push this repo to GitHub.
+2. On [Render](https://render.com), create a **New Web Service** (or **Blueprint** using `render.yaml`).
+3. Set Build Command: `pip install -r requirements.txt` and Start Command: `python3 bot.py`.
+4. Add environment variables:
+   - `BOT_TOKEN` — Your Telegram bot token from `@BotFather`
+   - `ALLOWED_USERS` *(optional)* — Comma-separated Telegram user IDs (leave empty to allow anyone)
+5. Deploy! Render's `/health` check will pass automatically.
+
+### Run Locally
+```sh
+export BOT_TOKEN="your_bot_token"
+python3 bot.py
+```
