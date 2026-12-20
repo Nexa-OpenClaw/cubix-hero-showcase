@@ -6,9 +6,7 @@ Spotify Multi-Tool Suite (spotify.py)
 Features:
   • /check    - Check cookies & account details (scans workspace, skips results/)
   • /link-gen - Generate family invite links (from results/)
-  • /remove   - Clean inactive family members (from results/)
-  • /clean    - Update profile display name & picture (from results/)
-  • /dead     - Kill & revoke cookie sessions (scans workspace, skips results/)
+  • /upgrade  - Upgrade accounts to Premium Family (from results/individual.txt)
   • /exit     - Exit program
 
 Interactive Arrow-Key Menu with ANSI styling (plus optional CLI flags).

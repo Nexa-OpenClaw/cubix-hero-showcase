@@ -184,25 +184,52 @@ def generate_link_for_manager(account_idx: int, total_accounts: int, account_dat
     return result
 
 
-def run_link_generator():
-    clear_console()
-    render_banner()
-    print(center_line(f"{WHITE_BOLD}>>> RUNNING /link-gen: FAMILY LINK GENERATOR{RESET}") + "\n")
+def run_link_generator(
+    results_dir: str = RESULTS_DIR,
+    interactive: bool = True,
+    progress_cb=None,
+    log_cb=None,
+    accounts_override: list = None,
+    write_json: bool = True,
+):
+    if interactive:
+        clear_console()
+        render_banner()
+        print(center_line(f"{WHITE_BOLD}>>> RUNNING /link-gen: FAMILY LINK GENERATOR{RESET}") + "\n")
 
-    input_file = DEFAULT_MANAGER_FILE
-    if not os.path.exists(input_file):
-        print(center_line(f"{RED_BRIGHT}[!] No manager file found at results/manager.txt!{RESET}"))
-        print(center_line(f"{YELLOW_BR}[*] Run /check first to generate results/manager.txt.{RESET}"))
-        wait_for_enter()
-        return
+    os.makedirs(results_dir, exist_ok=True)
+    if accounts_override is not None:
+        accounts = dedupe_accounts_by_sp_dc(accounts_override)
+        source_label = "manager accounts"
+    else:
+        input_file = os.path.join(results_dir, "manager.txt")
+        if not os.path.exists(input_file):
+            msg = "No manager file found at results/manager.txt! Run Check first."
+            if log_cb:
+                log_cb(f"[!] {msg}")
+            if interactive:
+                print(center_line(f"{RED_BRIGHT}[!] No manager file found at results/manager.txt!{RESET}"))
+                print(center_line(f"{YELLOW_BR}[*] Run /check first to generate results/manager.txt.{RESET}"))
+                wait_for_enter()
+            return {"total": 0, "success": 0, "full": 0}
 
-    accounts = dedupe_accounts_by_sp_dc(parse_accounts_from_file(input_file))
+        accounts = dedupe_accounts_by_sp_dc(parse_accounts_from_file(input_file))
+        source_label = os.path.basename(input_file)
+
     total = len(accounts)
     if total == 0:
-        print(center_line(f"{YELLOW_BR}[!] No manager accounts found in {os.path.basename(input_file)}.{RESET}"))
-        wait_for_enter()
-        return
-    print(center_line(f"{GREEN_BRIGHT}[*] Loaded {total} manager accounts from {os.path.basename(input_file)}.{RESET}") + "\n")
+        msg = f"No manager accounts found in {source_label}."
+        if log_cb:
+            log_cb(f"[!] {msg}")
+        if interactive:
+            print(center_line(f"{YELLOW_BR}[!] {msg}{RESET}"))
+            wait_for_enter()
+        return {"total": 0, "success": 0, "full": 0}
+
+    if log_cb:
+        log_cb(f"[*] Loaded {total} manager account(s) from {source_label}.")
+    if interactive:
+        print(center_line(f"{GREEN_BRIGHT}[*] Loaded {total} manager accounts from {source_label}.{RESET}") + "\n")
 
     links_results = []
     success_count = 0
@@ -220,58 +247,80 @@ def run_link_generator():
             card_status = "FULL" if is_full else "MANAGER"
             slot_note = f"{r['members_count']}/{r['capacity']} (FULL)" if is_full else f"{r['available_slots']} Free Slots"
 
-            print_card_box(
-                title=f"[{idx}/{total}] {r['email']}",
-                lines=[
-                    ("Address", r["address"]),
-                    ("Capacity", f"{r['members_count']} / {r['capacity']}"),
-                    ("Slots", slot_note),
-                    ("Invite Link", r["invite_link"]),
-                    ("Upcoming", r["upcoming_payment"]),
-                ],
-                status=card_status,
-                payment_history=r.get("payment_history", [])
-            )
+            if log_cb:
+                log_cb(
+                    f"[{idx}/{total}] Link: {r['invite_link']} | Address: {r['address']} | Capacity: {r['members_count']}/{r['capacity']} ({slot_note})"
+                )
+            if interactive:
+                print_card_box(
+                    title=f"[{idx}/{total}] {r['email']}",
+                    lines=[
+                        ("Address", r["address"]),
+                        ("Capacity", f"{r['members_count']} / {r['capacity']}"),
+                        ("Slots", slot_note),
+                        ("Invite Link", r["invite_link"]),
+                        ("Upcoming", r["upcoming_payment"]),
+                    ],
+                    status=card_status,
+                    payment_history=r.get("payment_history", [])
+                )
         else:
-            print_card_box(
-                title=f"[{idx}/{total}] {r['email']}",
-                lines=[("Status", "Session Expired or Inactive Plan")],
-                status="EXPIRED"
-            )
+            if log_cb:
+                log_cb(f"[{idx}/{total}] {r['email']} -> Session Expired or Inactive Plan")
+            if interactive:
+                print_card_box(
+                    title=f"[{idx}/{total}] {r['email']}",
+                    lines=[("Status", "Session Expired or Inactive Plan")],
+                    status="EXPIRED"
+                )
 
-    with open(LINKS_TXT_FILE, "w", encoding="utf-8") as f:
+        if progress_cb:
+            progress_cb(idx, total, f"{idx}/{total} processed")
+
+    links_txt_path = os.path.join(results_dir, "links.txt")
+    links_json_path = os.path.join(results_dir, "links.json")
+
+    with open(links_txt_path, "w", encoding="utf-8") as f:
         for r in links_results:
             if r["status"] == "SUCCESS":
-                f.write(f"Email: {r['email']}\n")
-                f.write(f"Address: {r['address']}\n")
-                f.write(f"Slots: {r['available_slots']} Free / {r['capacity']} Max\n")
                 f.write(f"Link: {r['invite_link']}\n")
-                f.write(f"Upcoming Payment: {r.get('upcoming_payment', 'None')}\n")
-                f.write("Payment History:\n")
-                hist = r.get("payment_history", [])
-                if hist:
-                    for i, h in enumerate(hist):
-                        is_last = (i == len(hist) - 1)
-                        branch = "└── " if is_last else "├── "
-                        f.write(f"  {branch}Date: {h.get('date', 'N/A')} | Item: {h.get('item', 'N/A')} | Amount: {h.get('amount', 'N/A')} | Status: {h.get('status', 'N/A')}\n")
-                else:
-                    f.write("  └── (No payment history found)\n")
+                f.write(f"Address: {r['address']}\n")
+                f.write(f"Capacity: {r['members_count']}/{r['capacity']} ({r['available_slots']} Free)\n")
                 f.write("=" * 60 + "\n\n")
 
-    with open(LINKS_JSON_FILE, "w", encoding="utf-8") as f:
-        json.dump(links_results, f, indent=2, ensure_ascii=False)
+    if write_json:
+        clean_json = [
+            {
+                "status": r["status"],
+                "link": r["invite_link"],
+                "address": r["address"],
+                "members_count": r["members_count"],
+                "capacity": r["capacity"],
+                "available_slots": r["available_slots"],
+            }
+            for r in links_results
+            if r["status"] == "SUCCESS"
+        ]
+        with open(links_json_path, "w", encoding="utf-8") as f:
+            json.dump(clean_json, f, indent=2, ensure_ascii=False)
 
-    print_summary_box(
-        "LINK GENERATION SUMMARY",
-        [
-            f"  Total Managers Processed : {WHITE_BOLD}{total:<12}{RESET}",
-            f"  Active Links Extracted   : {GREEN_BRIGHT}{success_count:<12}{RESET}",
-            f"  Plans with 0 Free Slots  : {YELLOW_BR}{full_count:<12}{RESET}",
-            f"  Results Exported To      : {CYAN_BRIGHT}results/links.txt & .json{RESET}",
-        ],
-        border_color=GREEN_BRIGHT,
-    )
-    wait_for_enter()
+    if log_cb:
+        log_cb(f"[+] Link Gen complete: {success_count}/{total} active links saved to links.txt")
+
+    if interactive:
+        print_summary_box(
+            "LINK GENERATION SUMMARY",
+            [
+                f"  Total Managers Processed : {WHITE_BOLD}{total:<12}{RESET}",
+                f"  Active Links Extracted   : {GREEN_BRIGHT}{success_count:<12}{RESET}",
+                f"  Plans with 0 Free Slots  : {YELLOW_BR}{full_count:<12}{RESET}",
+                f"  Results Exported To      : {CYAN_BRIGHT}results/links.txt & .json{RESET}",
+            ],
+            border_color=GREEN_BRIGHT,
+        )
+        wait_for_enter()
+
+    return {"total": total, "success": success_count, "full": full_count}
 
 
 

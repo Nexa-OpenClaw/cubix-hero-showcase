@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Spotify Upgrader</title>
+<style>
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:radial-gradient(ellipse at 35% 0,#370811,transparent 49%),#080809;color:#fafafa;font:14px "Segoe UI",system-ui,sans-serif;display:flex;justify-content:center}
+main{width:min(1180px,95%);height:100vh;padding:14px 0;display:grid;grid-template-rows:auto auto minmax(0,1fr);gap:14px}
+header,.brand,.row,button{display:flex;align-items:center;gap:10px}
+header,.row{justify-content:space-between}
+header{border-bottom:1px solid #ffffff20;padding-bottom:10px}
+.brand{font-size:19px;font-weight:700;letter-spacing:-.5px}
+small,time,p{color:#b6b4bb}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+article{border:1px solid #ffffff30;border-radius:16px;background:linear-gradient(140deg,#ffffff08,transparent),#101012bf;padding:14px 18px}
+.drop,.progress{display:flex;align-items:center;justify-content:center;flex-direction:column;text-align:center}
+.drop{border:1.5px dashed #ffffff60;padding:14px 12px;background:radial-gradient(ellipse at top,#ff153111,transparent 77%),#110e1170}
+.folder{position:relative;isolation:isolate;width:68px;height:46px;background:linear-gradient(145deg,#cc1635,#510617 65%,#a60823);border:1px solid #ff4561;border-radius:4px 9px 9px 9px;box-shadow:inset 0 2px 6px #ffb2b849,0 6px 24px #ff002534;font:24px/46px Arial;margin:4px 0 10px}
+.folder:before{content:"";position:absolute;left:-1px;top:-9px;width:32px;height:9px;background:#bf1432;border-radius:6px 6px 0 0;clip-path:polygon(0 0,76% 0,100% 100%,0 100%)}
+h2{font-size:17px;margin:0;letter-spacing:-.3px}
+p{margin:4px 0 10px;font-size:13px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.path-pill{font:12px Consolas,monospace;color:#ffd0d6;background:#ffffff0c;border:1px solid #ffffff22;border-radius:7px;padding:4px 10px;margin-bottom:10px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+button{font:600 13px "Segoe UI",sans-serif;color:white;background:#ffffff08;border:1px solid #ffffff45;border-radius:9px;padding:8px 14px;justify-content:center;cursor:pointer;transition:.15s}
+button:hover:not(:disabled){background:#ffffff18;border-color:#ffffff80}
+button:disabled{opacity:.45;cursor:not-allowed}
+.actions{display:flex;flex-wrap:wrap;justify-content:center;gap:8px}
+.lower{display:grid;grid-template-columns:1fr 310px;gap:14px;min-height:0}
+.log{display:flex;flex-direction:column;min-height:0}
+.log .row{border-bottom:1px solid #ffffff22;padding-bottom:10px;margin-bottom:8px;flex-shrink:0}
+.log h2:before{content:">_";font:16px monospace;margin-right:10px;color:#fa3350}
+.scan-bar-wrap{display:flex;align-items:center;gap:12px;margin-bottom:8px;padding:6px 10px;border-radius:9px;background:#ffffff07;border:1px solid #ffffff1a;flex-shrink:0;font:12px Consolas,monospace}
+.scan-track{flex:1;height:6px;border-radius:999px;background:#ffffff18;overflow:hidden}
+.scan-fill{height:100%;width:0%;background:linear-gradient(90deg,#22c55e,#ff1635);transition:width .15s ease}
+.stat-active{color:#4ade80;font-weight:600}
+.stat-dead{color:#f87171;font-weight:600}
+.log-list{flex:1;min-height:0;overflow-y:auto;padding-right:4px}
+.log-list::-webkit-scrollbar{width:6px}
+.log-list::-webkit-scrollbar-thumb{background:#ffffff25;border-radius:9px}
+.line{font:12.5px/1.75 Consolas,monospace;word-break:break-word}
+time{margin-right:12px;color:#97979e}
+.progress{justify-content:space-between;padding:16px;background:radial-gradient(circle at center,#251015,transparent 68%),#101012;min-height:0}
+.dial{position:relative;display:grid;place-content:center;width:168px;height:168px;flex-shrink:0}
+.dial:before{content:"";position:absolute;inset:0;background:conic-gradient(#ff1238 calc(var(--pct,0)*3.6deg),transparent calc(var(--pct,0)*3.6deg)),repeating-conic-gradient(#54545b 0 1.6deg,transparent 1.6deg 5deg);mask:radial-gradient(closest-side,transparent 85%,black 86% 99%,transparent 100%)}
+strong{font-size:38px;letter-spacing:-1.5px;line-height:1}
+.dial small{font-size:13px;margin-top:4px}
+.start{width:100%;background:linear-gradient(110deg,#ff1635,#d90021);border:0;font-size:16px;padding:13px;box-shadow:0 6px 24px #d8002330}
+.start:hover:not(:disabled){filter:brightness(1.1)}
+</style>
+<main>
+  <header>
+    <div class="brand">
+      <svg width="42" height="42" viewBox="100 110 1070 1050" fill="#ff0924" aria-label="Scarlet wolf" role="img">
+        <path d="M114 740Q330 480 455 410Q390 400 305 452Q455 343 550 346L448 334Q520 309 570 307L579 330Q609 164 697 124Q704 218 805 284L862 272L845 265Q958 218 1124 208Q1000 232 949 289Q882 285 805 367Q750 364 677 427Q605 431 544 477L568 448Q486 470 432 533Q374 518 292 599Q222 625 114 740M602 385Q644 349 716 355L682 337L759 336L697 261L768 293Q708 259 678 194Q628 270 661 342Z" fill-rule="evenodd"/>
+        <path d="M140 1020Q205 894 279 808L270 802L419 687L368 705L568 575L522 583Q631 505 744 457L801 461L746 483Q841 471 862 525L844 542Q927 510 978 531L949 548L1024 539L956 503L943 462Q965 505 912 479Q832 427 752 438L815 400L853 405L834 390L859 384Q979 432 986 496Q1042 525 1122 547Q1159 556 1140 589Q1147 557 1064 555L1098 584L1099 601L1111 617L1131 600L1082 668L1091 634Q1047 652 1008 619Q937 574 767 649L827 602L739 622L760 606Q692 625 579 734L600 695L452 781L460 759Q259 893 140 1020M600 608L676 596L635 652L757 573Q668 550 600 608M869 474Q855 521 918 506Z" fill-rule="evenodd"/>
+        <path d="M316 1141L484 908L458 921L625 786L597 803L744 715L739 748Q919 581 1045 648Q1110 636 1044 738L1042 668L999 740L1009 661L992 653L970 679L964 651Q874 659 860 747Q900 856 991 855Q973 909 924 918Q957 864 816 858L859 845L732 823Q665 878 655 925L671 872Q606 919 605 1006L580 970Q446 957 316 1141M901 782L912 759L928 808L968 780L955 832L1002 799Q1000 903 901 782"/>
+      </svg>
+      Spotify Upgrader
+    </div>
+  </header>
+
+  <section class="cards">
+    <article class="drop">
+      <div class="folder">↑</div>
+      <h2>Input cookies</h2>
+      <p id="input-hint">Select a local folder or .txt cookie file</p>
+      <div class="path-pill" id="input-path">No folder selected</div>
+      <div class="actions">
+        <button id="btn-input-folder">Select folder</button>
+        <button id="btn-input-file">Select .txt file</button>
+      </div>
+    </article>
+
+    <article class="drop">
+      <div class="folder">↓</div>
+      <h2>Output folder</h2>
+      <p>Where the results/ folder is saved</p>
+      <div class="path-pill" id="output-path">Default: ./results</div>
+      <div class="actions">
+        <button id="btn-output-folder">Select folder</button>
+      </div>
+    </article>
+  </section>
+
+  <section class="lower">
+    <article class="log">
+      <div class="row">
+        <h2>Activity log</h2>
+        <button id="btn-clear-log">Clear log</button>
+      </div>
+      <div class="scan-bar-wrap">
+        <span class="stat-active">Active: <span id="active-count">0</span></span>
+        <span class="stat-dead">Dead: <span id="dead-count">0</span></span>
+        <div class="scan-track"><div class="scan-fill" id="scan-fill"></div></div>
+      </div>
+      <div class="log-list" id="log-list">
+        <div class="line"><time>[--:--:--]</time>Application ready</div>
+      </div>
+    </article>
+
+    <article class="progress">
+      <div class="dial" id="dial" style="--pct:0">
+        <strong id="pct-text">0%</strong>
+        <small id="status-text">Idle</small>
+      </div>
+      <button class="start" id="btn-start">▶　Start Scan</button>
+    </article>
+  </section>
+</main>
+<script>
+let inputPath = "";
+let outputPath = "";
+
+function nowTime() {
+  return new Date().toTimeString().slice(0, 8);
+}
+
+function appendLog(msg) {
+  const list = document.getElementById("log-list");
+  const div = document.createElement("div");
+  div.className = "line";
+  const t = document.createElement("time");
+  t.textContent = `[${nowTime()}]`;
+  div.appendChild(t);
+  div.appendChild(document.createTextNode(msg));
+  list.appendChild(div);
+  list.scrollTop = list.scrollHeight;
+}
+
+function setProgress(pct, status) {
+  const clamped = Math.max(0, Math.min(100, Math.round(pct)));
+  document.getElementById("dial").style.setProperty("--pct", clamped);
+  document.getElementById("pct-text").textContent = `${clamped}%`;
+  document.getElementById("status-text").textContent = status;
+}
+
+function setScanStats(active, dead, pct) {
+  document.getElementById("active-count").textContent = active;
+  document.getElementById("dead-count").textContent = dead;
+  const clamped = Math.max(0, Math.min(100, pct));
+  document.getElementById("scan-fill").style.width = `${clamped}%`;
+}
+
+function setRunning(isRunning) {
+  document.getElementById("btn-start").disabled = isRunning;
+  document.getElementById("btn-input-folder").disabled = isRunning;
+  document.getElementById("btn-input-file").disabled = isRunning;
+  document.getElementById("btn-output-folder").disabled = isRunning;
+}
+
+function api() {
+  return window.pywebview && window.pywebview.api ? window.pywebview.api : null;
+}
+
+document.getElementById("btn-clear-log").addEventListener("click", () => {
+  document.getElementById("log-list").innerHTML = "";
+  appendLog("Log cleared");
+});
+
+document.getElementById("btn-input-folder").addEventListener("click", async () => {
+  const a = api();
+  if (!a) return appendLog("[!] Desktop API not available (run via desktop_app.py)");
+  const res = await a.select_input_folder();
+  if (res && res.path) {
+    inputPath = res.path;
+    document.getElementById("input-path").textContent = res.path;
+    document.getElementById("input-hint").textContent = `Found ${res.count} cookie .txt file(s)`;
+    appendLog(`Selected input folder: ${res.path} (${res.count} .txt file(s))`);
+  }
+});
+
+document.getElementById("btn-input-file").addEventListener("click", async () => {
+  const a = api();
+  if (!a) return appendLog("[!] Desktop API not available (run via desktop_app.py)");
+  const res = await a.select_input_file();
+  if (res && res.path) {
+    inputPath = res.path;
+    document.getElementById("input-path").textContent = res.path;
+    document.getElementById("input-hint").textContent = "Single .txt cookie file selected";
+    appendLog(`Selected input file: ${res.path}`);
+  }
+});
+
+document.getElementById("btn-output-folder").addEventListener("click", async () => {
+  const a = api();
+  if (!a) return appendLog("[!] Desktop API not available (run via desktop_app.py)");
+  const res = await a.select_output_folder();
+  if (res && res.results_dir) {
+    outputPath = res.results_dir;
+    document.getElementById("output-path").textContent = res.results_dir;
+    appendLog(`Results folder set to: ${res.results_dir}`);
+  }
+});
+
+document.getElementById("btn-start").addEventListener("click", async () => {
+  const a = api();
+  if (!a) return appendLog("[!] Desktop API not available (run via desktop_app.py)");
+  setRunning(true);
+  setScanStats(0, 0, 0);
+  setProgress(0, "Starting...");
+  await a.start_scan(inputPath, outputPath);
+});
+
+window.addEventListener("pywebviewready", async () => {
+  const a = api();
+  if (!a) return;
+  const info = await a.get_defaults();
+  if (info && info.results_dir) {
+    if (!outputPath) {
+      outputPath = info.results_dir;
+      document.getElementById("output-path").textContent = info.results_dir;
+    }
+    appendLog(`Ready. Default results folder: ${info.results_dir}`);
+  }
+});
+</script>
+</html>

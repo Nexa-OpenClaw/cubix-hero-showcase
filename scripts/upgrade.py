@@ -727,7 +727,36 @@ def _save_upgraded_manager(item: dict, results_dir: str = RESULTS_DIR):
             f.write(entry)
 
 
-def implant_single_upgrade(item: dict, dry_run: bool = False, results_dir: str = RESULTS_DIR) -> dict:
+def _save_new_manager_file(item: dict, results_dir: str = RESULTS_DIR):
+    """Saves a newly upgraded Family Manager's cookies to results/new-manager/<email>.txt."""
+    raw_text = item.get("raw", "")
+    if not raw_text:
+        return
+    new_mgr_dir = os.path.join(results_dir, "new-manager")
+    os.makedirs(new_mgr_dir, exist_ok=True)
+    email = str(item.get("email") or f"manager_{item.get('index', 1)}")
+    safe_name = re.sub(r"[^a-zA-Z0-9._@-]+", "_", email).strip("._") or f"manager_{item.get('index', 1)}"
+    target_path = os.path.join(new_mgr_dir, f"{safe_name}.txt")
+    with file_lock:
+        if os.path.exists(target_path):
+            target_path = os.path.join(new_mgr_dir, f"{safe_name}_{item.get('index', 1)}.txt")
+        entry = (
+            f"# Email: {item.get('email', 'Unknown')}\n"
+            f"# Country: {item.get('country', 'Unknown')}\n"
+            f"# Plan: Premium Family\n"
+            f"# Role: Family Plan Manager (Admin)\n"
+            f"{raw_text}\n"
+        )
+        with open(target_path, "w", encoding="utf-8") as f:
+            f.write(entry)
+
+
+def implant_single_upgrade(
+    item: dict,
+    dry_run: bool = False,
+    results_dir: str = RESULTS_DIR,
+    save_to_new_manager: bool = False,
+) -> dict:
     session = item["session"]
     locale_prefix = item["locale_prefix"]
     country = item["country"]
@@ -799,13 +828,21 @@ def implant_single_upgrade(item: dict, dry_run: bool = False, results_dir: str =
 
         addr_ok, addr_msg = ensure_family_address(session, locale_prefix=locale_prefix, country_code=country)
         addr_status = f"{addr_msg} [✓]" if addr_ok else f"{addr_msg} [!]"
-        _save_upgraded_manager(item, results_dir=results_dir)
+        if save_to_new_manager:
+            _save_new_manager_file(item, results_dir=results_dir)
+        else:
+            _save_upgraded_manager(item, results_dir=results_dir)
 
         return {
             "index": item["index"],
             "total": item["total"],
             "email": item["email"],
             "status": "MANAGER",
+            "account": {
+                "cookies": item.get("cookies", {}),
+                "raw": item.get("raw", ""),
+                "email": item.get("email", "Unknown"),
+            },
             "lines": [
                 ("Country", country),
                 ("Subscription", f"Premium Family (Order: {order_id}) [✓]"),
@@ -833,38 +870,60 @@ def run_upgrade_accounts(
     auto_confirm: bool = True,
     interactive: bool = True,
     results_dir: str = RESULTS_DIR,
+    progress_cb=None,
+    log_cb=None,
+    accounts_override: list = None,
+    save_to_new_manager: bool = False,
 ):
     if interactive:
         clear_console()
-    render_banner()
-    print(center_line(f"{WHITE_BOLD}>>> RUNNING /upgrade: UPGRADE TO PREMIUM FAMILY{RESET}") + "\n")
+        render_banner()
+        print(center_line(f"{WHITE_BOLD}>>> RUNNING /upgrade: UPGRADE TO PREMIUM FAMILY{RESET}") + "\n")
 
-    cookie_file = resolve_individuals_file(target_path, results_dir=results_dir)
-    if not cookie_file:
-        print(center_line(f"{RED_BRIGHT}[!] Could not find results/individual.txt!{RESET}"))
-        if interactive:
-            wait_for_enter()
-        return
+    if accounts_override is not None:
+        accounts = dedupe_accounts_by_sp_dc(accounts_override)
+        source_label = "scanned Individual accounts"
+    else:
+        cookie_file = resolve_individuals_file(target_path, results_dir=results_dir)
+        if not cookie_file:
+            msg = "Could not find results/individual.txt!"
+            if log_cb:
+                log_cb(f"[!] {msg}")
+            if interactive:
+                print(center_line(f"{RED_BRIGHT}[!] {msg}{RESET}"))
+                wait_for_enter()
+            return {"total": 0, "done": 0, "skipped": 0, "upgraded_accounts": []}
 
-    try:
-        accounts = dedupe_accounts_by_sp_dc(parse_accounts_from_file(cookie_file))
-    except Exception as e:
-        print(center_line(f"{RED_BRIGHT}[!] Failed to parse {os.path.basename(cookie_file)}: {e}{RESET}"))
-        if interactive:
-            wait_for_enter()
-        return
+        try:
+            accounts = dedupe_accounts_by_sp_dc(parse_accounts_from_file(cookie_file))
+            source_label = os.path.basename(cookie_file)
+        except Exception as e:
+            msg = f"Failed to parse {os.path.basename(cookie_file)}: {e}"
+            if log_cb:
+                log_cb(f"[!] {msg}")
+            if interactive:
+                print(center_line(f"{RED_BRIGHT}[!] {msg}{RESET}"))
+                wait_for_enter()
+            return {"total": 0, "done": 0, "skipped": 0, "upgraded_accounts": []}
 
     total = len(accounts)
     if total == 0:
-        print(center_line(f"{YELLOW_BR}[!] No accounts found in {os.path.basename(cookie_file)}.{RESET}"))
+        msg = f"No accounts found in {source_label}."
+        if log_cb:
+            log_cb(f"[!] {msg}")
         if interactive:
+            print(center_line(f"{YELLOW_BR}[!] {msg}{RESET}"))
             wait_for_enter()
-        return
+        return {"total": 0, "done": 0, "skipped": 0, "upgraded_accounts": []}
 
-    print(center_line(f"{GREEN_BRIGHT}[*] Loaded {total} account(s) from {os.path.relpath(cookie_file, SCRIPT_DIR)}.{RESET}"))
-    print(center_line(f"{GRAY}[*] Phase 1: Checking accounts with {NUM_THREADS} threads...{RESET}") + "\n")
+    if log_cb:
+        log_cb(f"[*] Checking {total} account(s) to upgrade...")
+    if interactive:
+        print(center_line(f"{GREEN_BRIGHT}[*] Loaded {total} account(s) from {source_label}.{RESET}"))
+        print(center_line(f"{GRAY}[*] Phase 1: Checking accounts with {NUM_THREADS} threads...{RESET}") + "\n")
 
     check_results = []
+    phase1_done = 0
     with ThreadPoolExecutor(max_workers=NUM_THREADS) as executor:
         futures = [
             executor.submit(check_single_upgrade_account, i, total, acc, dry_run)
@@ -872,11 +931,17 @@ def run_upgrade_accounts(
         ]
         for fut in as_completed(futures):
             res = fut.result()
-            if res["status"] == "MANAGER" and not dry_run:
+            if res["status"] == "MANAGER" and not dry_run and not save_to_new_manager:
                 _save_upgraded_manager(res, results_dir=results_dir)
             check_results.append(res)
-            with print_lock:
-                print_upgrade_card(res, total)
+            phase1_done += 1
+            if progress_cb:
+                progress_cb(phase1_done, total * 2, f"Checking {phase1_done}/{total}")
+            if log_cb:
+                log_cb(f"[Check {phase1_done}/{total}] {res['email']} -> {res['status']}")
+            if interactive:
+                with print_lock:
+                    print_upgrade_card(res, total)
 
     check_results.sort(key=lambda x: x["index"])
     upgrade_ready = [r for r in check_results if r["status"] == "UPGRADE"]
@@ -884,65 +949,92 @@ def run_upgrade_accounts(
     skipped_count = sum(1 for r in check_results if r["status"] == "SKIPPED")
     dead_count = sum(1 for r in check_results if r["status"] == "DEAD")
 
-    print_summary_box(
-        "UPGRADE CHECK SUMMARY",
-        [
-            f"  Total Checked   : {WHITE_BOLD}{total:<12}{RESET}",
-            f"  Can Upgrade     : {PURPLE_BRIGHT}{len(upgrade_ready):<12}{RESET} (purple)",
-            f"  Already Manager : {GREEN_BRIGHT}{manager_count:<12}{RESET} (green)",
-            f"  Skipped         : {YELLOW_BR}{skipped_count:<12}{RESET} (yellow)",
-            f"  Dead Cookies    : {RED_BRIGHT}{dead_count:<12}{RESET} (red)",
-        ],
-        border_color=PURPLE_BRIGHT,
-    )
+    if interactive:
+        print_summary_box(
+            "UPGRADE CHECK SUMMARY",
+            [
+                f"  Total Checked   : {WHITE_BOLD}{total:<12}{RESET}",
+                f"  Can Upgrade     : {PURPLE_BRIGHT}{len(upgrade_ready):<12}{RESET} (purple)",
+                f"  Already Manager : {GREEN_BRIGHT}{manager_count:<12}{RESET} (green)",
+                f"  Skipped         : {YELLOW_BR}{skipped_count:<12}{RESET} (yellow)",
+                f"  Dead Cookies    : {RED_BRIGHT}{dead_count:<12}{RESET} (red)",
+            ],
+            border_color=PURPLE_BRIGHT,
+        )
 
     if not upgrade_ready:
-        print(center_line(f"{YELLOW_BR}[*] No accounts ready for upgrade.{RESET}"))
+        if log_cb:
+            log_cb(f"[*] Phase 1 complete: {manager_count} manager, {skipped_count} skipped, {dead_count} dead. No accounts ready to upgrade.")
+        if progress_cb:
+            progress_cb(1, 1, "Complete")
         if interactive:
+            print(center_line(f"{YELLOW_BR}[*] No accounts ready for upgrade.{RESET}"))
             wait_for_enter()
-        return
+        return {"total": total, "done": manager_count, "skipped": skipped_count, "upgraded_accounts": []}
 
-    if not auto_confirm and not dry_run:
+    if not auto_confirm and not dry_run and interactive:
         choice = input(
             center_line(f"{WHITE_BOLD}Implant Premium Family + auto-address on {len(upgrade_ready)} account(s)? (y/n): {RESET}")
         ).strip().lower()
         if choice not in ("y", "yes"):
             print("\n" + center_line(f"{GRAY}[*] Operation cancelled. No upgrades implanted.{RESET}"))
-            if interactive:
-                wait_for_enter()
-            return
+            wait_for_enter()
+            return {"total": total, "done": 0, "skipped": len(upgrade_ready)}
         print()
 
     mode_tag = " [DRY RUN]" if dry_run else ""
-    print(center_line(f"{GRAY}[*] Phase 2: Implanting upgrades{mode_tag} with {NUM_THREADS} threads...{RESET}") + "\n")
+    if log_cb:
+        log_cb(f"[+] {len(upgrade_ready)} account(s) will be successfully upgraded.")
+        log_cb(f"[*] Starting upgrades{mode_tag}...")
+    if interactive:
+        print(center_line(f"{GRAY}[*] Phase 2: Implanting upgrades{mode_tag} with {NUM_THREADS} threads...{RESET}") + "\n")
 
     done_count = 0
     implanted_skipped = 0
+    phase2_done = 0
+    upgraded_accounts = []
     with ThreadPoolExecutor(max_workers=NUM_THREADS) as executor:
         futures = [
-            executor.submit(implant_single_upgrade, item, dry_run, results_dir)
+            executor.submit(implant_single_upgrade, item, dry_run, results_dir, save_to_new_manager)
             for item in upgrade_ready
         ]
         for fut in as_completed(futures):
             out = fut.result()
             if out["status"] in ("MANAGER", "UPGRADE"):
                 done_count += 1
+                if out.get("account"):
+                    upgraded_accounts.append(out["account"])
             else:
                 implanted_skipped += 1
-            with print_lock:
-                print_upgrade_card(out, total)
+            phase2_done += 1
+            if progress_cb:
+                progress_cb(total + phase2_done, total + len(upgrade_ready), f"Upgrading {phase2_done}/{len(upgrade_ready)}")
+            if log_cb:
+                log_cb(f"[Upgrade {phase2_done}/{len(upgrade_ready)}] {out['email']} -> {out['status']}")
+            if interactive:
+                with print_lock:
+                    print_upgrade_card(out, total)
 
-    print_summary_box(
-        f"UPGRADE IMPLANT SUMMARY{mode_tag}",
-        [
-            f"  Attempted       : {WHITE_BOLD}{len(upgrade_ready):<12}{RESET}",
-            f"  Manager / Done  : {GREEN_BRIGHT}{done_count:<12}{RESET}",
-            f"  Skipped         : {YELLOW_BR}{implanted_skipped:<12}{RESET}",
-        ],
-        border_color=GREEN_BRIGHT,
-    )
+    if log_cb:
+        log_cb(f"[+] Upgrade complete: {done_count} upgraded, {implanted_skipped} skipped.")
     if interactive:
+        print_summary_box(
+            f"UPGRADE IMPLANT SUMMARY{mode_tag}",
+            [
+                f"  Attempted       : {WHITE_BOLD}{len(upgrade_ready):<12}{RESET}",
+                f"  Manager / Done  : {GREEN_BRIGHT}{done_count:<12}{RESET}",
+                f"  Skipped         : {YELLOW_BR}{implanted_skipped:<12}{RESET}",
+            ],
+            border_color=GREEN_BRIGHT,
+        )
         wait_for_enter()
+
+    return {
+        "total": total,
+        "done": done_count,
+        "skipped": implanted_skipped,
+        "upgraded_accounts": upgraded_accounts,
+    }
 
 
 if __name__ == "__main__":
