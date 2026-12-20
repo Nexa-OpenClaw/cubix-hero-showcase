@@ -13,6 +13,8 @@ import json
 import logging
 import os
 import threading
+import time
+import urllib.request
 import zipfile
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -112,6 +114,29 @@ def start_health_server(port: int) -> ThreadingHTTPServer:
     thread.start()
     logger.info("Health-check HTTP server listening on 0.0.0.0:%d", port)
     return server
+
+
+def start_keep_alive() -> None:
+    """Periodically ping RENDER_EXTERNAL_URL/health to help prevent free-tier spin-down."""
+    base_url = os.environ.get("RENDER_EXTERNAL_URL", "").strip().rstrip("/")
+    if not base_url:
+        return
+
+    interval = int(os.environ.get("KEEP_ALIVE_INTERVAL", "600"))
+    health_url = f"{base_url}/health"
+
+    def _ping_loop() -> None:
+        while True:
+            time.sleep(interval)
+            try:
+                req = urllib.request.Request(health_url, method="GET")
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    logger.debug("Keep-alive ping %s -> %d", health_url, resp.status)
+            except Exception as exc:
+                logger.warning("Keep-alive ping failed: %s", exc)
+
+    threading.Thread(target=_ping_loop, daemon=True).start()
+    logger.info("Keep-alive pinger enabled for %s every %ds", health_url, interval)
 
 
 # =====================================================================
@@ -489,6 +514,7 @@ def main() -> None:
 
     port = int(os.environ.get("PORT", "10000"))
     start_health_server(port)
+    start_keep_alive()
 
     app = Application.builder().token(token).build()
     app.add_handler(CommandHandler("start", cmd_start))
